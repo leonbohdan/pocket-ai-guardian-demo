@@ -1,8 +1,90 @@
-import type { GuardianTestCaseDefinition, TestCaseId } from '../types/guardian'
+import type {
+  FeatureVariantId,
+  FeatureVariantSpec,
+  GuardianTestCaseDefinition,
+  TestCaseId,
+} from '../types/guardian'
+
+export const FEATURE_VARIANTS: Record<FeatureVariantId, FeatureVariantSpec> = {
+  guardian: {
+    id: 'guardian',
+    name: 'AI Data Guardian',
+    shortName: 'AI Data Guardian',
+    subtitle: 'Proposed Solution — Recommended (Lite / Hybrid)',
+    recommended: true,
+    defaultCaseId: 'comp-guardian',
+    trigger: 'Event-driven (sync anomalies, duplicates, uncategorized merchants)',
+    callsPerMonth: 'Event-triggered only',
+    featureCostPerUserMo: 0.02,
+    currentInsightsCostMo: 0.06,
+    totalAiCostPerUserMo: 0.08,
+    budgetSharePercent: 0.94,
+    budgetStatus: 'PASS',
+    budgetStatusLabel: 'PASS (~0.94% of Net Rev)',
+    completeDataErrorRate: '< 1% (Guarded)',
+    incompleteDataErrorRate: '0% Hallucinated $0 Insights (Blocked)',
+    errorSeverity: 'ok',
+    accuracySummary:
+      'Pre-insight validation, human-in-the-loop (P >= 0.90), and graceful degradation block $0 insights during sync delays.',
+    retentionImpact:
+      'Targets #1 churn driver (34.1% of cancellations due to data issues; 57.0% renewal with data bugs vs 85.2% without).',
+  },
+  'coach-lite': {
+    id: 'coach-lite',
+    name: 'Daily AI Coach — Lite',
+    shortName: 'Daily Coach (Lite)',
+    subtitle: "Team's Control Scenario",
+    defaultCaseId: 'comp-coach-lite',
+    trigger: 'Scheduled daily (30 calls/mo, 12,000 in + 600 out tokens/call)',
+    callsPerMonth: '30 calls/mo',
+    featureCostPerUserMo: 0.153,
+    currentInsightsCostMo: 0.06,
+    totalAiCostPerUserMo: 0.213,
+    budgetSharePercent: 2.51,
+    budgetStatus: 'PASS',
+    budgetStatusLabel: 'PASS (2.51% of Net Rev)',
+    completeDataErrorRate: '4% factual error',
+    incompleteDataErrorRate: '27% factual amount error',
+    errorSeverity: 'warning',
+    accuracySummary:
+      '4% factual error on complete data; 27% factual amount error on incomplete data due to zero pre-validation.',
+    retentionImpact:
+      'Does not fix dirty data; amplifies user distrust when bank sync fails.',
+  },
+  'coach-pro': {
+    id: 'coach-pro',
+    name: 'Daily AI Coach — Pro',
+    shortName: 'Daily Coach (Pro)',
+    subtitle: "Team's Control Scenario",
+    defaultCaseId: 'comp-coach-pro',
+    trigger: 'Scheduled daily (30 calls/mo, 12,000 in + 600 out tokens/call)',
+    callsPerMonth: '30 calls/mo',
+    featureCostPerUserMo: 1.35,
+    currentInsightsCostMo: 0.06,
+    totalAiCostPerUserMo: 1.41,
+    budgetSharePercent: 16.61,
+    budgetStatus: 'EXCEEDS_CAP',
+    budgetStatusLabel: 'EXCEEDS 10% CAP (Budget Violation)',
+    completeDataErrorRate: '2% factual error',
+    incompleteDataErrorRate: '25% factual amount error',
+    errorSeverity: 'danger',
+    accuracySummary:
+      '2% factual error on complete data; 25% factual amount error on incomplete/duplicate data (Garbage In, Garbage Out).',
+    retentionImpact:
+      'Expensive ($1.41/mo total AI) and still hallucinates on broken/duplicate transactions.',
+  },
+}
+
+export const FEATURE_VARIANT_ORDER: FeatureVariantId[] = [
+  'guardian',
+  'coach-lite',
+  'coach-pro',
+]
 
 export const TEST_CASES: Record<TestCaseId, GuardianTestCaseDefinition> = {
   'sync-delay': {
     id: 'sync-delay',
+    variantId: 'guardian',
     shortTitle: 'Sync Delay',
     tabLabel: '1. Sync Delay',
     badge: '0 tokens',
@@ -11,6 +93,8 @@ export const TEST_CASES: Record<TestCaseId, GuardianTestCaseDefinition> = {
     subtitle: 'Incomplete Data & Sync Delay (U0006 / U0018)',
     scenarioSummary:
       'Bank sync failed for 3+ days (sync_failed=true). Transaction from 2026-08-25 (Zalando $19.23) was imported only on 2026-09-04 (10-day / 240h lag).',
+    bankName: 'Revolut EU · Checking',
+    lastSyncLabel: 'Last sync: 4 days ago',
     rawEventPayload: {
       user_id: 'U0006',
       cohort_affected: ['U0006', 'U0018'],
@@ -31,6 +115,7 @@ export const TEST_CASES: Record<TestCaseId, GuardianTestCaseDefinition> = {
       importedDate: '2026-09-04',
     },
     duplicateConfidence: null,
+    pricingTier: 'lite',
     llmInputTokens: 0,
     llmOutputTokens: 0,
     transactions: [
@@ -69,6 +154,7 @@ export const TEST_CASES: Record<TestCaseId, GuardianTestCaseDefinition> = {
 
   duplicate: {
     id: 'duplicate',
+    variantId: 'guardian',
     shortTitle: 'Duplicate',
     tabLabel: '2. Duplicate',
     badge: 'P = 0.96',
@@ -77,6 +163,7 @@ export const TEST_CASES: Record<TestCaseId, GuardianTestCaseDefinition> = {
     subtitle: 'Duplicate Transaction Detection (U0006: E00078 & E00080)',
     scenarioSummary:
       'Two identical Zalando $19.23 Shopping charges imported on 2026-08-25. Smart Deduplicator triggers LLM Lite (P = 0.96 >= 0.90) with Human-in-the-loop merge + 1-click Undo.',
+    bankName: 'Revolut EU · Checking',
     rawEventPayload: {
       user_id: 'U0006',
       sync_failed: false,
@@ -107,6 +194,7 @@ export const TEST_CASES: Record<TestCaseId, GuardianTestCaseDefinition> = {
     },
     duplicateConfidence: 0.96,
     duplicatePairIds: ['E00078', 'E00080'],
+    pricingTier: 'lite',
     llmInputTokens: 640,
     llmOutputTokens: 180,
     transactions: [
@@ -159,6 +247,7 @@ export const TEST_CASES: Record<TestCaseId, GuardianTestCaseDefinition> = {
 
   categories: {
     id: 'categories',
+    variantId: 'guardian',
     shortTitle: 'Categories',
     tabLabel: '3. Categories',
     badge: 'Auto-fix',
@@ -167,6 +256,7 @@ export const TEST_CASES: Record<TestCaseId, GuardianTestCaseDefinition> = {
     subtitle: 'Context-Aware Auto-Categorization (U0056: E00732–E00734)',
     scenarioSummary:
       'Bank feed misclassified Uber Eats ($9.95) as Transport, Bolt ($26.69) as Dining, and IKEA ($31.20) as Bills. Context Categorizer corrects all 3 with 1-click manual override.',
+    bankName: 'Revolut EU · Checking',
     rawEventPayload: {
       user_id: 'U0056',
       sync_failed: false,
@@ -203,6 +293,7 @@ export const TEST_CASES: Record<TestCaseId, GuardianTestCaseDefinition> = {
     },
     duplicateConfidence: null,
     categoryConfidence: 0.96,
+    pricingTier: 'lite',
     llmInputTokens: 920,
     llmOutputTokens: 240,
     budgets: [
@@ -286,6 +377,7 @@ export const TEST_CASES: Record<TestCaseId, GuardianTestCaseDefinition> = {
 
   'edge-case': {
     id: 'edge-case',
+    variantId: 'guardian',
     shortTitle: 'Edge Case',
     tabLabel: '4. Edge Case',
     badge: 'P = 0.78',
@@ -294,6 +386,7 @@ export const TEST_CASES: Record<TestCaseId, GuardianTestCaseDefinition> = {
     subtitle: 'False Positive Protection (2 Real Coffees)',
     scenarioSummary:
       'User bought two identical coffees at Starbucks ($4.50 at 09:15 and $4.50 at 14:20). Medium confidence (P = 0.78) triggers only a quiet badge — zero intrusive popup.',
+    bankName: 'Revolut EU · Checking',
     rawEventPayload: {
       user_id: 'U0042',
       sync_failed: false,
@@ -325,6 +418,7 @@ export const TEST_CASES: Record<TestCaseId, GuardianTestCaseDefinition> = {
     },
     duplicateConfidence: 0.78,
     duplicatePairIds: ['E00901', 'E00902'],
+    pricingTier: 'lite',
     llmInputTokens: 580,
     llmOutputTokens: 160,
     transactions: [
@@ -354,11 +448,285 @@ export const TEST_CASES: Record<TestCaseId, GuardianTestCaseDefinition> = {
       },
     ],
   },
+
+  // =========================================================================
+  // NEW COMPARISON TEST CASES (1 PER VARIANT)
+  // =========================================================================
+
+  'comp-guardian': {
+    id: 'comp-guardian',
+    variantId: 'guardian',
+    isNewComparisonCase: true,
+    shortTitle: 'Case A · Guardian',
+    tabLabel: '5. Combined',
+    badge: 'New Comparison Case',
+    userIds: ['U0104'],
+    eventIds: ['E01001', 'E01002', 'E01003'],
+    subtitle:
+      'Sync Delay + False $0 Insight Prevention & Safe Duplicate Check (AI Data Guardian)',
+    scenarioSummary:
+      'Chase bank sync delayed 38h (sync_failed warning), two $5.40 Starbucks charges 7 min apart (P = 0.78 — no auto-delete), and AMZN Mktp US*2K9 ($42.00) mapped to Shopping (P = 0.94). Total validation cost ~$0.0004.',
+    bankName: 'Chase · Connected',
+    lastSyncLabel: 'Last sync: 38 hours ago',
+    rawEventPayload: {
+      user_id: 'U0104',
+      bank_connection: {
+        institution: 'Chase',
+        status: 'Connected',
+        last_sync: '38 hours ago',
+        sync_failed_warning: true,
+      },
+      transactions: [
+        {
+          event_id: 'E01001',
+          merchant: 'Starbucks',
+          amount_usd: 5.4,
+          time: '10:12 AM',
+          category: 'Coffee',
+        },
+        {
+          event_id: 'E01002',
+          merchant: 'Starbucks',
+          amount_usd: 5.4,
+          time: '10:19 AM',
+          category: 'Coffee',
+          note: '7 min apart — P = 0.78 (< 0.90 threshold)',
+        },
+        {
+          event_id: 'E01003',
+          merchant: 'AMZN Mktp US*2K9',
+          amount_usd: 42.0,
+          category: 'Uncategorized',
+          ai_mapped_category: 'Shopping',
+          ai_confidence: 0.94,
+        },
+      ],
+      validation_cost_usd: 0.0004,
+    },
+    syncInput: {
+      syncFailed: true,
+      eventDate: '2026-09-03T00:00:00Z',
+      importedDate: '2026-09-04T14:00:00Z',
+    },
+    duplicateConfidence: 0.78,
+    duplicatePairIds: ['E01001', 'E01002'],
+    categoryConfidence: 0.94,
+    pricingTier: 'lite',
+    llmInputTokens: 540,
+    llmOutputTokens: 140,
+    transactions: [
+      {
+        id: 'E01001',
+        userId: 'U0104',
+        merchant: 'Starbucks',
+        amountUsd: 5.4,
+        eventDate: '2026-09-03',
+        eventTime: '10:12 AM',
+        importedDate: '2026-09-04',
+        rawCategory: 'Coffee',
+        isDuplicateCandidate: true,
+        duplicateGroupId: 'dup-starbucks-chase',
+      },
+      {
+        id: 'E01002',
+        userId: 'U0104',
+        merchant: 'Starbucks',
+        amountUsd: 5.4,
+        eventDate: '2026-09-03',
+        eventTime: '10:19 AM',
+        importedDate: '2026-09-04',
+        rawCategory: 'Coffee',
+        isDuplicateCandidate: true,
+        duplicateGroupId: 'dup-starbucks-chase',
+      },
+      {
+        id: 'E01003',
+        userId: 'U0104',
+        merchant: 'AMZN Mktp US*2K9',
+        amountUsd: 42.0,
+        eventDate: '2026-09-03',
+        eventTime: '09:40 AM',
+        importedDate: '2026-09-04',
+        rawCategory: 'Uncategorized',
+        aiCategory: 'Shopping',
+        aiUpdated: true,
+        aiReason: 'Mapped AMZN Mktp US*2K9 -> Shopping (P = 0.94)',
+      },
+    ],
+  },
+
+  'comp-coach-lite': {
+    id: 'comp-coach-lite',
+    variantId: 'coach-lite',
+    isNewComparisonCase: true,
+    shortTitle: 'Case B · Coach Lite',
+    tabLabel: 'Case B · Hallucinated Praise (27% Err)',
+    badge: 'New Comparison Case',
+    userIds: ['U0219'],
+    eventIds: ['CRON-LITE-0904'],
+    subtitle: 'Hallucinated Praise on Incomplete Data (27% Error Rate)',
+    scenarioSummary:
+      'Bank of America sync_failed for the last 4 days (0 imported grocery/utility transactions). Scheduled Daily AI Coach (Lite) reads 12,000 input + 600 output tokens ($0.0051/call) with zero pre-validation and praises a fake $0.00 grocery week.',
+    bankName: 'Bank of America · Connected',
+    lastSyncLabel: 'sync_failed (4 days missing)',
+    rawEventPayload: {
+      user_id: 'U0219',
+      trigger: 'SCHEDULED_DAILY_CRON (30 calls/mo)',
+      model: 'Daily AI Coach — Lite',
+      bank_connection: {
+        institution: 'Bank of America',
+        status: 'Connected',
+        sync_failed: true,
+        missing_days: 4,
+        imported_grocery_tx_this_week: 0,
+      },
+      prompt_context: {
+        history_window_days: 30,
+        input_tokens: 12000,
+        output_tokens: 600,
+        pre_validation_enabled: false,
+      },
+      actual_unsynced_grocery_spend_usd: 118.0,
+      offline_eval_incomplete_data_error_rate: '27%',
+    },
+    syncInput: {
+      syncFailed: true,
+      syncFailedDays: 4,
+      eventDate: '2026-08-31',
+      importedDate: '2026-09-04',
+    },
+    duplicateConfidence: null,
+    pricingTier: 'lite',
+    llmInputTokens: 12000,
+    llmOutputTokens: 600,
+    transactions: [
+      {
+        id: 'E01980',
+        userId: 'U0219',
+        merchant: "Trader Joe's (Last week)",
+        amountUsd: 64.2,
+        eventDate: '2026-08-29',
+        eventTime: '17:15',
+        importedDate: '2026-08-29',
+        rawCategory: 'Groceries',
+      },
+      {
+        id: 'E01975',
+        userId: 'U0219',
+        merchant: 'ConEd Electric (Last week)',
+        amountUsd: 82.4,
+        eventDate: '2026-08-28',
+        eventTime: '08:00',
+        importedDate: '2026-08-28',
+        rawCategory: 'Bills',
+      },
+    ],
+  },
+
+  'comp-coach-pro': {
+    id: 'comp-coach-pro',
+    variantId: 'coach-pro',
+    isNewComparisonCase: true,
+    shortTitle: 'Case C · Coach Pro',
+    tabLabel: 'Case C · Duplicate Advice & Cap Breach',
+    badge: 'New Comparison Case',
+    userIds: ['U0312'],
+    eventIds: ['E02001', 'E02002'],
+    subtitle:
+      'Eloquent Advice Built on Duplicate Data + Budget Overrun (25% Error Rate)',
+    scenarioSummary:
+      'Bank sync glitch imported Equinox Gym $145.00 twice (related_id duplicate). Daily AI Coach (Pro) consumes 12,000 in + 600 out tokens ($0.0450/call = $1.35/user/mo -> 16.61% of net revenue) and gives persuasive advice based on a fake $290.00 spike.',
+    bankName: 'Chase · Connected',
+    lastSyncLabel: 'Synced today (duplicate glitch)',
+    rawEventPayload: {
+      user_id: 'U0312',
+      trigger: 'SCHEDULED_DAILY_CRON (30 calls/mo)',
+      model: 'Daily AI Coach — Pro',
+      bank_connection: {
+        status: 'Connected',
+        sync_glitch: 'related_id duplicate imported twice',
+      },
+      duplicated_transactions: [
+        {
+          event_id: 'E02001',
+          related_id: 'eqx-2026-09-01',
+          merchant: 'Equinox Gym',
+          amount_usd: 145.0,
+          date: '2026-09-01',
+          category: 'Fitness',
+        },
+        {
+          event_id: 'E02002',
+          related_id: 'eqx-2026-09-01',
+          merchant: 'Equinox Gym',
+          amount_usd: 145.0,
+          date: '2026-09-01',
+          category: 'Fitness',
+        },
+      ],
+      prompt_context: {
+        history_window_days: 30,
+        input_tokens: 12000,
+        output_tokens: 600,
+        deduplication_layer: false,
+      },
+      cost_per_call_usd: 0.045,
+      monthly_cost_per_user_usd: 1.35,
+      total_ai_budget_share_percent: 16.61,
+      budget_cap_status: 'EXCEEDS_10_PERCENT_CAP',
+    },
+    syncInput: {
+      syncFailed: false,
+      eventDate: '2026-09-01',
+      importedDate: '2026-09-01',
+    },
+    duplicateConfidence: null,
+    pricingTier: 'pro',
+    llmInputTokens: 12000,
+    llmOutputTokens: 600,
+    transactions: [
+      {
+        id: 'E02001',
+        userId: 'U0312',
+        merchant: 'Equinox Gym',
+        amountUsd: 145.0,
+        eventDate: '2026-09-01',
+        eventTime: '07:00',
+        importedDate: '2026-09-01',
+        rawCategory: 'Fitness',
+        isDuplicateCandidate: true,
+        duplicateGroupId: 'eqx-2026-09-01',
+      },
+      {
+        id: 'E02002',
+        userId: 'U0312',
+        merchant: 'Equinox Gym',
+        amountUsd: 145.0,
+        eventDate: '2026-09-01',
+        eventTime: '07:00',
+        importedDate: '2026-09-01',
+        rawCategory: 'Fitness',
+        isDuplicateCandidate: true,
+        duplicateGroupId: 'eqx-2026-09-01',
+      },
+    ],
+  },
 }
 
-export const TEST_CASE_ORDER: TestCaseId[] = [
+export const ORIGINAL_TEST_CASE_ORDER: TestCaseId[] = [
   'sync-delay',
   'duplicate',
   'categories',
   'edge-case',
+]
+
+export const COMPARISON_TEST_CASE_ORDER: TestCaseId[] = [
+  'comp-guardian',
+  'comp-coach-lite',
+  'comp-coach-pro',
+]
+
+export const TEST_CASE_ORDER: TestCaseId[] = [
+  ...ORIGINAL_TEST_CASE_ORDER,
+  ...COMPARISON_TEST_CASE_ORDER,
 ]

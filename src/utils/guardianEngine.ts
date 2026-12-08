@@ -11,6 +11,11 @@ import type {
 
 export const LITE_INPUT_RATE_PER_MILLION = 0.35
 export const LITE_OUTPUT_RATE_PER_MILLION = 1.5
+export const PRO_INPUT_RATE_PER_MILLION = 3.0
+export const PRO_OUTPUT_RATE_PER_MILLION = 15.0
+export const NET_REVENUE_PER_PAID_USER_USD = 8.4915
+export const AI_BUDGET_CAP_PERCENT = 10
+export const CURRENT_INSIGHTS_MONTHLY_COST_USD = 0.06
 export const MAX_SYNC_LAG_HOURS = 48
 export const HIGH_CONFIDENCE_THRESHOLD = 0.9
 export const MEDIUM_CONFIDENCE_THRESHOLD = 0.7
@@ -21,6 +26,9 @@ export const AVAILABLE_CATEGORIES: TransactionCategory[] = [
   'Shopping',
   'Bills',
   'Groceries',
+  'Coffee',
+  'Fitness',
+  'Uncategorized',
   'Other',
 ]
 
@@ -42,6 +50,11 @@ const MERCHANT_CATEGORY_RULES: Record<
     category: 'Shopping',
     confidence: 0.96,
     reason: 'Home furnishings retail merchant misclassified as Bills',
+  },
+  'amzn mktp us*2k9': {
+    category: 'Shopping',
+    confidence: 0.94,
+    reason: 'Amazon Marketplace merchant normalized from Uncategorized',
   },
 }
 
@@ -77,6 +90,36 @@ export function calculateLiteCostUsd(
     (safeIn / 1_000_000) * LITE_INPUT_RATE_PER_MILLION +
     (safeOut / 1_000_000) * LITE_OUTPUT_RATE_PER_MILLION
   return Math.round(cost * 1_000_000) / 1_000_000
+}
+
+export function calculateProCostUsd(
+  inputTokens: number,
+  outputTokens: number,
+): number {
+  const safeIn = Math.max(0, inputTokens)
+  const safeOut = Math.max(0, outputTokens)
+  const cost =
+    (safeIn / 1_000_000) * PRO_INPUT_RATE_PER_MILLION +
+    (safeOut / 1_000_000) * PRO_OUTPUT_RATE_PER_MILLION
+  return Math.round(cost * 1_000_000) / 1_000_000
+}
+
+export function calculateBudgetSharePercent(
+  totalMonthlyAiCostUsd: number,
+  netRevenuePerUserUsd = NET_REVENUE_PER_PAID_USER_USD,
+): number {
+  if (netRevenuePerUserUsd <= 0) {
+    return 0
+  }
+  return Math.round((totalMonthlyAiCostUsd / netRevenuePerUserUsd) * 10000) / 100
+}
+
+export function evaluateBudgetCap(
+  totalMonthlyAiCostUsd: number,
+): 'PASS' | 'EXCEEDS_CAP' {
+  return calculateBudgetSharePercent(totalMonthlyAiCostUsd) <= AI_BUDGET_CAP_PERCENT
+    ? 'PASS'
+    : 'EXCEEDS_CAP'
 }
 
 export function formatCostUsd(costUsd: number): string {
