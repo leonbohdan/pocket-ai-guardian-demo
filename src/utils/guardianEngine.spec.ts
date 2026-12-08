@@ -1,6 +1,20 @@
 import { describe, expect, it } from 'vitest'
-import { TEST_CASES } from '../data/testCases'
+import { FEATURE_VARIANTS, TEST_CASES } from '../data/testCases'
 import {
+  ADDITIONAL_LIFETIME_MONTHS,
+  AI_BUDGET_CAP_PERCENT,
+  AI_BUDGET_CAP_USD,
+  CURRENT_INSIGHTS_MONTHLY_COST_USD,
+  LITE_INPUT_RATE_PER_MILLION,
+  LITE_OUTPUT_RATE_PER_MILLION,
+  NET_REVENUE_PER_PAID_USER_USD,
+  OTHER_VARIABLE_COSTS_USD,
+  PAID_USER_BASE,
+  PRO_INPUT_RATE_PER_MILLION,
+  PRO_OUTPUT_RATE_PER_MILLION,
+  REMAINING_AI_BUDGET_USD,
+  STORE_COMMISSION_RATE,
+  SUBSCRIPTION_PRICE_USD,
   addCurrency,
   calculateBudgetSharePercent,
   calculateCategoryBudgets,
@@ -8,10 +22,13 @@ import {
   calculateLiteCostUsd,
   calculateMonthlySpend,
   calculateProCostUsd,
+  calculateScenarioUnitEconomics,
   evaluateBudgetCap,
   evaluateConfidenceGate,
   evaluateMerchantCategory,
   evaluateSyncHealth,
+  formatBreakEvenLiftPp,
+  formatUsdWithCommas,
   mergeDuplicateTransaction,
   roundCurrency,
   subtractCurrency,
@@ -192,23 +209,148 @@ describe('LLM Lite Cost Formula ($0.35 / 1M input, $1.50 / 1M output)', () => {
   })
 })
 
-describe('Comparison Mode Unit Economics (Guardian vs Daily AI Coach Lite / Pro)', () => {
-  it('computes Daily AI Coach Pro cost ($0.045/call = $1.35/user/mo) and flags 10% budget cap violation', () => {
+describe('Official Pocket Case Study (Task 2) Reference Financial Parameters & Unit Economics', () => {
+  it('enforces exact base financial constants', () => {
+    expect(SUBSCRIPTION_PRICE_USD).toBe(9.99)
+    expect(STORE_COMMISSION_RATE).toBe(0.15)
+    expect(NET_REVENUE_PER_PAID_USER_USD).toBe(8.4915)
+    expect(OTHER_VARIABLE_COSTS_USD).toBe(0.9)
+    expect(CURRENT_INSIGHTS_MONTHLY_COST_USD).toBe(0.06)
+    expect(AI_BUDGET_CAP_PERCENT).toBe(10)
+    expect(AI_BUDGET_CAP_USD).toBe(0.84915)
+    expect(REMAINING_AI_BUDGET_USD).toBe(0.78915)
+    expect(PAID_USER_BASE).toBe(5223)
+    expect(ADDITIONAL_LIFETIME_MONTHS).toBe(4)
+    expect(LITE_INPUT_RATE_PER_MILLION).toBe(0.35)
+    expect(LITE_OUTPUT_RATE_PER_MILLION).toBe(1.5)
+    expect(PRO_INPUT_RATE_PER_MILLION).toBe(3.0)
+    expect(PRO_OUTPUT_RATE_PER_MILLION).toBe(15.0)
+  })
+
+  it('enforces exact boundary precision on the 10% AI Budget Cap ($0.84915)', () => {
+    expect(evaluateBudgetCap(0.84915)).toBe('PASS')
+    expect(evaluateBudgetCap(0.8492)).toBe('EXCEEDS_CAP')
+  })
+
+  it('Scenario 1 — Daily AI Coach (Lite): verifies exact per-call, monthly, fleet (5,223), budget %, and break-even lift', () => {
+    const econ = calculateScenarioUnitEconomics({
+      pricingTier: 'lite',
+      inputTokensPerCall: 12_000,
+      outputTokensPerCall: 600,
+      callsPerMonth: 30,
+    })
+
+    expect(econ.costPerCallUsd).toBe(0.0051)
+    expect(econ.featureCostPerUserMo).toBe(0.153)
+    expect(econ.totalAiCostPerUserMo).toBe(0.213)
+    expect(econ.budgetSharePercent).toBe(2.51)
+    expect(econ.budgetStatus).toBe('PASS')
+    expect(econ.fleetFeatureCostMo).toBe(799.12)
+    expect(econ.fleetTotalAiCostMo).toBe(1112.5)
+    expect(formatUsdWithCommas(econ.fleetFeatureCostMo)).toBe('$799.12')
+    expect(formatUsdWithCommas(econ.fleetTotalAiCostMo)).toBe('$1,112.50')
+    expect(econ.contributionPerRetainedUserUsd).toBe(29.51)
+    expect(formatBreakEvenLiftPp(econ.breakEvenRenewalLiftPp)).toBe('+0.52 p.p.')
+
+    // Verify FEATURE_VARIANTS matches computed model exactly
+    const variant = FEATURE_VARIANTS['coach-lite']
+    expect(variant.costPerCallUsd).toBe(0.0051)
+    expect(variant.featureCostPerUserMo).toBe(0.153)
+    expect(variant.totalAiCostPerUserMo).toBe(0.213)
+    expect(variant.budgetSharePercent).toBe(2.51)
+    expect(variant.budgetStatus).toBe('PASS')
+    expect(variant.fleetFeatureCostMo).toBe(799.12)
+    expect(variant.fleetTotalAiCostMo).toBe(1112.5)
+    expect(variant.contributionPerRetainedUserUsd).toBe(29.51)
+    expect(variant.incompleteDataErrorRate).toContain('27%')
+  })
+
+  it('Scenario 2 — Daily AI Coach (Pro): verifies exact per-call, monthly, fleet (5,223), 16.60% cap breach, and break-even lift', () => {
     const proCallCost = calculateProCostUsd(12_000, 600)
     expect(proCallCost).toBe(0.045)
     expect(roundCurrency(proCallCost * 30)).toBe(1.35)
 
-    // Guardian total $0.08 / $8.4915 = 0.94% -> PASS
-    expect(calculateBudgetSharePercent(0.08)).toBe(0.94)
-    expect(evaluateBudgetCap(0.08)).toBe('PASS')
+    const econ = calculateScenarioUnitEconomics({
+      pricingTier: 'pro',
+      inputTokensPerCall: 12_000,
+      outputTokensPerCall: 600,
+      callsPerMonth: 30,
+    })
 
-    // Daily Coach Lite total $0.213 / $8.4915 = 2.51% -> PASS
-    expect(calculateBudgetSharePercent(0.213)).toBe(2.51)
-    expect(evaluateBudgetCap(0.213)).toBe('PASS')
-
-    // Daily Coach Pro total $1.410 / $8.4915 ≈ 16.60% (16.61% vs $8.49) -> EXCEEDS_CAP
+    expect(econ.costPerCallUsd).toBe(0.045)
+    expect(econ.featureCostPerUserMo).toBe(1.35)
+    expect(econ.totalAiCostPerUserMo).toBe(1.41)
+    expect(econ.budgetSharePercent).toBe(16.6)
+    expect(econ.budgetSharePercent.toFixed(2)).toBe('16.60')
     expect(calculateBudgetSharePercent(1.41)).toBe(16.6)
+    expect(econ.budgetStatus).toBe('EXCEEDS_CAP')
     expect(evaluateBudgetCap(1.41)).toBe('EXCEEDS_CAP')
+    expect(econ.fleetFeatureCostMo).toBe(7051.05)
+    expect(econ.fleetTotalAiCostMo).toBe(7364.43)
+    expect(formatUsdWithCommas(econ.fleetFeatureCostMo)).toBe('$7,051.05')
+    expect(formatUsdWithCommas(econ.fleetTotalAiCostMo)).toBe('$7,364.43')
+    expect(econ.contributionPerRetainedUserUsd).toBe(24.73)
+    expect(formatBreakEvenLiftPp(econ.breakEvenRenewalLiftPp)).toBe('+5.46 p.p.')
+
+    // Verify FEATURE_VARIANTS matches computed model exactly
+    const variant = FEATURE_VARIANTS['coach-pro']
+    expect(variant.costPerCallUsd).toBe(0.045)
+    expect(variant.featureCostPerUserMo).toBe(1.35)
+    expect(variant.totalAiCostPerUserMo).toBe(1.41)
+    expect(variant.budgetSharePercent).toBe(16.6)
+    expect(variant.budgetStatus).toBe('EXCEEDS_CAP')
+    expect(variant.fleetFeatureCostMo).toBe(7051.05)
+    expect(variant.fleetTotalAiCostMo).toBe(7364.43)
+    expect(variant.contributionPerRetainedUserUsd).toBe(24.73)
+    expect(variant.incompleteDataErrorRate).toContain('25%')
+  })
+
+  it('Scenario 3 — AI Data Guardian (Event-Driven Lite): verifies 5 triggers/mo × (1,500 in + 250 out), $0.0009/trigger, 0.76% share, $23.50 fleet, and +0.015 p.p. break-even', () => {
+    expect(calculateLiteCostUsd(1500, 250)).toBe(0.0009)
+
+    const econ = calculateScenarioUnitEconomics({
+      pricingTier: 'lite',
+      inputTokensPerCall: 1500,
+      outputTokensPerCall: 250,
+      callsPerMonth: 5,
+    })
+
+    expect(econ.costPerCallUsd).toBe(0.0009)
+    expect(econ.featureCostPerUserMo).toBe(0.0045)
+    expect(econ.totalAiCostPerUserMo).toBe(0.0645)
+    expect(econ.budgetSharePercent).toBe(0.76)
+    expect(calculateBudgetSharePercent(0.0645)).toBe(0.76)
+    expect(econ.budgetStatus).toBe('PASS')
+    expect(evaluateBudgetCap(0.0645)).toBe('PASS')
+    expect(econ.fleetFeatureCostMo).toBe(23.5)
+    expect(formatUsdWithCommas(econ.fleetFeatureCostMo)).toBe('$23.50')
+    expect(econ.fleetTotalAiCostMo).toBe(336.88)
+    expect(econ.contributionPerRetainedUserUsd).toBe(30.11)
+    expect(econ.breakEvenRenewalLiftPp).toBe(0.015)
+    expect(formatBreakEvenLiftPp(econ.breakEvenRenewalLiftPp)).toBe('+0.015 p.p.')
+    expect(econ.breakEvenRetainedUsers).toBeLessThan(1)
+
+    // Verify 4-trigger lower bound stays within ~$0.004–$0.005/user/mo range
+    const econ4 = calculateScenarioUnitEconomics({
+      pricingTier: 'lite',
+      inputTokensPerCall: 1500,
+      outputTokensPerCall: 250,
+      callsPerMonth: 4,
+    })
+    expect(econ4.featureCostPerUserMo).toBe(0.0036)
+
+    // Verify FEATURE_VARIANTS matches computed model exactly
+    const variant = FEATURE_VARIANTS.guardian
+    expect(variant.costPerCallUsd).toBe(0.0009)
+    expect(variant.featureCostPerUserMo).toBe(0.0045)
+    expect(variant.totalAiCostPerUserMo).toBe(0.0645)
+    expect(variant.budgetSharePercent).toBe(0.76)
+    expect(variant.budgetStatus).toBe('PASS')
+    expect(variant.fleetFeatureCostMo).toBe(23.5)
+    expect(variant.fleetTotalAiCostMo).toBe(336.88)
+    expect(variant.contributionPerRetainedUserUsd).toBe(30.11)
+    expect(variant.breakEvenRenewalLiftPp).toBe(0.015)
+    expect(variant.breakEvenRetainedUsers).toBeLessThan(1)
   })
 
   it('classifies AMZN Mktp US*2K9 from Uncategorized -> Shopping (P = 0.94) for Test Case A', () => {

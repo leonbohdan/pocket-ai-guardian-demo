@@ -4,30 +4,79 @@ import type {
   GuardianTestCaseDefinition,
   TestCaseId,
 } from '../types/guardian'
+import {
+  AI_BUDGET_CAP_PERCENT,
+  calculateScenarioUnitEconomics,
+  formatBreakEvenLiftPp,
+  formatCostUsd,
+  formatUsdWithCommas,
+} from '../utils/guardianEngine'
+
+const guardianEconomics = calculateScenarioUnitEconomics({
+  pricingTier: 'lite',
+  inputTokensPerCall: 1500,
+  outputTokensPerCall: 250,
+  callsPerMonth: 5,
+})
+
+const coachLiteEconomics = calculateScenarioUnitEconomics({
+  pricingTier: 'lite',
+  inputTokensPerCall: 12000,
+  outputTokensPerCall: 600,
+  callsPerMonth: 30,
+})
+
+const coachProEconomics = calculateScenarioUnitEconomics({
+  pricingTier: 'pro',
+  inputTokensPerCall: 12000,
+  outputTokensPerCall: 600,
+  callsPerMonth: 30,
+})
+
+function buildBudgetStatusLabel(
+  status: 'PASS' | 'EXCEEDS_CAP',
+  budgetSharePercent: number,
+): string {
+  const formatted = `${budgetSharePercent.toFixed(2)}%`
+  return status === 'PASS'
+    ? `PASS (${formatted} of Net Rev)`
+    : `EXCEEDS ${AI_BUDGET_CAP_PERCENT}% CAP (${formatted} of Net Rev)`
+}
 
 export const FEATURE_VARIANTS: Record<FeatureVariantId, FeatureVariantSpec> = {
   guardian: {
     id: 'guardian',
     name: 'AI Data Guardian',
     shortName: 'AI Data Guardian',
-    subtitle: 'Proposed Solution — Recommended (Lite / Hybrid)',
+    subtitle: 'Proposed Solution — Recommended (Event-Driven Lite)',
     recommended: true,
     defaultCaseId: 'comp-guardian',
-    trigger: 'Event-driven (sync anomalies, duplicates, uncategorized merchants)',
-    callsPerMonth: 'Event-triggered only',
-    featureCostPerUserMo: 0.02,
-    currentInsightsCostMo: 0.06,
-    totalAiCostPerUserMo: 0.08,
-    budgetSharePercent: 0.94,
-    budgetStatus: 'PASS',
-    budgetStatusLabel: 'PASS (~0.94% of Net Rev)',
+    trigger:
+      'Event-driven anomalies (~4–5 triggers/mo × 1,500 in + 250 out; Sync Guard: 0 tokens)',
+    callsPerMonth: '~4–5 triggers/mo (5 base)',
+    unitEconomics: guardianEconomics,
+    costPerCallUsd: guardianEconomics.costPerCallUsd,
+    featureCostPerUserMo: guardianEconomics.featureCostPerUserMo,
+    currentInsightsCostMo: guardianEconomics.currentInsightsCostMo,
+    totalAiCostPerUserMo: guardianEconomics.totalAiCostPerUserMo,
+    budgetSharePercent: guardianEconomics.budgetSharePercent,
+    budgetStatus: guardianEconomics.budgetStatus,
+    budgetStatusLabel: buildBudgetStatusLabel(
+      guardianEconomics.budgetStatus,
+      guardianEconomics.budgetSharePercent,
+    ),
+    fleetFeatureCostMo: guardianEconomics.fleetFeatureCostMo,
+    fleetTotalAiCostMo: guardianEconomics.fleetTotalAiCostMo,
+    contributionPerRetainedUserUsd:
+      guardianEconomics.contributionPerRetainedUserUsd,
+    breakEvenRenewalLiftPp: guardianEconomics.breakEvenRenewalLiftPp,
+    breakEvenRetainedUsers: guardianEconomics.breakEvenRetainedUsers,
     completeDataErrorRate: '< 1% (Guarded)',
     incompleteDataErrorRate: '0% Hallucinated $0 Insights (Blocked)',
     errorSeverity: 'ok',
     accuracySummary:
       'Pre-insight validation, human-in-the-loop (P >= 0.90), and graceful degradation block $0 insights during sync delays.',
-    retentionImpact:
-      'Targets #1 churn driver (34.1% of cancellations due to data issues; 57.0% renewal with data bugs vs 85.2% without).',
+    retentionImpact: `Targets #1 churn driver (34.1% of cancellations due to data issues; 57.0% renewal with data bugs vs 85.2% without). Break-even: ${formatBreakEvenLiftPp(guardianEconomics.breakEvenRenewalLiftPp)} (< 1 user of ${guardianEconomics.paidUsers.toLocaleString('en-US')}).`,
   },
   'coach-lite': {
     id: 'coach-lite',
@@ -35,21 +84,31 @@ export const FEATURE_VARIANTS: Record<FeatureVariantId, FeatureVariantSpec> = {
     shortName: 'Daily Coach (Lite)',
     subtitle: "Team's Control Scenario",
     defaultCaseId: 'comp-coach-lite',
-    trigger: 'Scheduled daily (30 calls/mo, 12,000 in + 600 out tokens/call)',
+    trigger: 'Scheduled daily (30 calls/mo × 12,000 in + 600 out tokens/call)',
     callsPerMonth: '30 calls/mo',
-    featureCostPerUserMo: 0.153,
-    currentInsightsCostMo: 0.06,
-    totalAiCostPerUserMo: 0.213,
-    budgetSharePercent: 2.51,
-    budgetStatus: 'PASS',
-    budgetStatusLabel: 'PASS (2.51% of Net Rev)',
+    unitEconomics: coachLiteEconomics,
+    costPerCallUsd: coachLiteEconomics.costPerCallUsd,
+    featureCostPerUserMo: coachLiteEconomics.featureCostPerUserMo,
+    currentInsightsCostMo: coachLiteEconomics.currentInsightsCostMo,
+    totalAiCostPerUserMo: coachLiteEconomics.totalAiCostPerUserMo,
+    budgetSharePercent: coachLiteEconomics.budgetSharePercent,
+    budgetStatus: coachLiteEconomics.budgetStatus,
+    budgetStatusLabel: buildBudgetStatusLabel(
+      coachLiteEconomics.budgetStatus,
+      coachLiteEconomics.budgetSharePercent,
+    ),
+    fleetFeatureCostMo: coachLiteEconomics.fleetFeatureCostMo,
+    fleetTotalAiCostMo: coachLiteEconomics.fleetTotalAiCostMo,
+    contributionPerRetainedUserUsd:
+      coachLiteEconomics.contributionPerRetainedUserUsd,
+    breakEvenRenewalLiftPp: coachLiteEconomics.breakEvenRenewalLiftPp,
+    breakEvenRetainedUsers: coachLiteEconomics.breakEvenRetainedUsers,
     completeDataErrorRate: '4% factual error',
     incompleteDataErrorRate: '27% factual amount error',
     errorSeverity: 'warning',
     accuracySummary:
       '4% factual error on complete data; 27% factual amount error on incomplete data due to zero pre-validation.',
-    retentionImpact:
-      'Does not fix dirty data; amplifies user distrust when bank sync fails.',
+    retentionImpact: `Does not fix dirty data; amplifies distrust when bank sync fails. Break-even: ${formatBreakEvenLiftPp(coachLiteEconomics.breakEvenRenewalLiftPp)} (~${Math.round(coachLiteEconomics.breakEvenRetainedUsers)} users; ${formatUsdWithCommas(coachLiteEconomics.fleetFeatureCostMo)}/mo feature cost).`,
   },
   'coach-pro': {
     id: 'coach-pro',
@@ -57,21 +116,31 @@ export const FEATURE_VARIANTS: Record<FeatureVariantId, FeatureVariantSpec> = {
     shortName: 'Daily Coach (Pro)',
     subtitle: "Team's Control Scenario",
     defaultCaseId: 'comp-coach-pro',
-    trigger: 'Scheduled daily (30 calls/mo, 12,000 in + 600 out tokens/call)',
+    trigger: 'Scheduled daily (30 calls/mo × 12,000 in + 600 out tokens/call)',
     callsPerMonth: '30 calls/mo',
-    featureCostPerUserMo: 1.35,
-    currentInsightsCostMo: 0.06,
-    totalAiCostPerUserMo: 1.41,
-    budgetSharePercent: 16.61,
-    budgetStatus: 'EXCEEDS_CAP',
-    budgetStatusLabel: 'EXCEEDS 10% CAP (Budget Violation)',
+    unitEconomics: coachProEconomics,
+    costPerCallUsd: coachProEconomics.costPerCallUsd,
+    featureCostPerUserMo: coachProEconomics.featureCostPerUserMo,
+    currentInsightsCostMo: coachProEconomics.currentInsightsCostMo,
+    totalAiCostPerUserMo: coachProEconomics.totalAiCostPerUserMo,
+    budgetSharePercent: coachProEconomics.budgetSharePercent,
+    budgetStatus: coachProEconomics.budgetStatus,
+    budgetStatusLabel: buildBudgetStatusLabel(
+      coachProEconomics.budgetStatus,
+      coachProEconomics.budgetSharePercent,
+    ),
+    fleetFeatureCostMo: coachProEconomics.fleetFeatureCostMo,
+    fleetTotalAiCostMo: coachProEconomics.fleetTotalAiCostMo,
+    contributionPerRetainedUserUsd:
+      coachProEconomics.contributionPerRetainedUserUsd,
+    breakEvenRenewalLiftPp: coachProEconomics.breakEvenRenewalLiftPp,
+    breakEvenRetainedUsers: coachProEconomics.breakEvenRetainedUsers,
     completeDataErrorRate: '2% factual error',
     incompleteDataErrorRate: '25% factual amount error',
     errorSeverity: 'danger',
     accuracySummary:
       '2% factual error on complete data; 25% factual amount error on incomplete/duplicate data (Garbage In, Garbage Out).',
-    retentionImpact:
-      'Expensive ($1.41/mo total AI) and still hallucinates on broken/duplicate transactions.',
+    retentionImpact: `Expensive (${formatCostUsd(coachProEconomics.totalAiCostPerUserMo)}/mo total AI; ${formatUsdWithCommas(coachProEconomics.fleetTotalAiCostMo)}/mo fleet) and still hallucinates on dirty data. Break-even: ${formatBreakEvenLiftPp(coachProEconomics.breakEvenRenewalLiftPp)}.`,
   },
 }
 
@@ -464,8 +533,7 @@ export const TEST_CASES: Record<TestCaseId, GuardianTestCaseDefinition> = {
     eventIds: ['E01001', 'E01002', 'E01003'],
     subtitle:
       'Sync Delay + False $0 Insight Prevention & Safe Duplicate Check (AI Data Guardian)',
-    scenarioSummary:
-      'Chase bank sync delayed 38h (sync_failed warning), two $5.40 Starbucks charges 7 min apart (P = 0.78 — no auto-delete), and AMZN Mktp US*2K9 ($42.00) mapped to Shopping (P = 0.94). Total validation cost ~$0.0004.',
+    scenarioSummary: `Chase bank sync delayed 38h (sync_failed warning, 0 tokens for Sync Guard), two $5.40 Starbucks charges 7 min apart (P = 0.78 — no auto-delete), and AMZN Mktp US*2K9 ($42.00) mapped to Shopping (P = 0.94). Anomaly LLM trigger (${guardianEconomics.inputTokensPerCall.toLocaleString('en-US')} in + ${guardianEconomics.outputTokensPerCall} out) costs ${formatCostUsd(guardianEconomics.costPerCallUsd)}/trigger (${formatCostUsd(guardianEconomics.featureCostPerUserMo)}/user/mo at ${guardianEconomics.callsPerMonth} triggers → ${guardianEconomics.budgetSharePercent.toFixed(2)}% of net rev).`,
     bankName: 'Chase · Connected',
     lastSyncLabel: 'Last sync: 38 hours ago',
     rawEventPayload: {
@@ -501,7 +569,9 @@ export const TEST_CASES: Record<TestCaseId, GuardianTestCaseDefinition> = {
           ai_confidence: 0.94,
         },
       ],
-      validation_cost_usd: 0.0004,
+      validation_cost_usd: guardianEconomics.costPerCallUsd,
+      monthly_feature_cost_per_user_usd: guardianEconomics.featureCostPerUserMo,
+      total_ai_budget_share_percent: guardianEconomics.budgetSharePercent,
     },
     syncInput: {
       syncFailed: true,
@@ -512,8 +582,8 @@ export const TEST_CASES: Record<TestCaseId, GuardianTestCaseDefinition> = {
     duplicatePairIds: ['E01001', 'E01002'],
     categoryConfidence: 0.94,
     pricingTier: 'lite',
-    llmInputTokens: 540,
-    llmOutputTokens: 140,
+    llmInputTokens: guardianEconomics.inputTokensPerCall,
+    llmOutputTokens: guardianEconomics.outputTokensPerCall,
     transactions: [
       {
         id: 'E01001',
@@ -565,13 +635,12 @@ export const TEST_CASES: Record<TestCaseId, GuardianTestCaseDefinition> = {
     userIds: ['U0219'],
     eventIds: ['CRON-LITE-0904'],
     subtitle: 'Hallucinated Praise on Incomplete Data (27% Error Rate)',
-    scenarioSummary:
-      'Bank of America sync_failed for the last 4 days (0 imported grocery/utility transactions). Scheduled Daily AI Coach (Lite) reads 12,000 input + 600 output tokens ($0.0051/call) with zero pre-validation and praises a fake $0.00 grocery week.',
+    scenarioSummary: `Bank of America sync_failed for the last 4 days (0 imported grocery/utility transactions). Scheduled Daily AI Coach (Lite) reads ${coachLiteEconomics.inputTokensPerCall.toLocaleString('en-US')} input + ${coachLiteEconomics.outputTokensPerCall} output tokens (${formatCostUsd(coachLiteEconomics.costPerCallUsd)}/call = ${formatCostUsd(coachLiteEconomics.featureCostPerUserMo)}/user/mo → ${coachLiteEconomics.budgetSharePercent.toFixed(2)}% of net rev) with zero pre-validation and praises a fake $0.00 grocery week.`,
     bankName: 'Bank of America · Connected',
     lastSyncLabel: 'sync_failed (4 days missing)',
     rawEventPayload: {
       user_id: 'U0219',
-      trigger: 'SCHEDULED_DAILY_CRON (30 calls/mo)',
+      trigger: `SCHEDULED_DAILY_CRON (${coachLiteEconomics.callsPerMonth} calls/mo)`,
       model: 'Daily AI Coach — Lite',
       bank_connection: {
         institution: 'Bank of America',
@@ -582,10 +651,13 @@ export const TEST_CASES: Record<TestCaseId, GuardianTestCaseDefinition> = {
       },
       prompt_context: {
         history_window_days: 30,
-        input_tokens: 12000,
-        output_tokens: 600,
+        input_tokens: coachLiteEconomics.inputTokensPerCall,
+        output_tokens: coachLiteEconomics.outputTokensPerCall,
         pre_validation_enabled: false,
       },
+      cost_per_call_usd: coachLiteEconomics.costPerCallUsd,
+      monthly_cost_per_user_usd: coachLiteEconomics.featureCostPerUserMo,
+      total_ai_budget_share_percent: coachLiteEconomics.budgetSharePercent,
       actual_unsynced_grocery_spend_usd: 118.0,
       offline_eval_incomplete_data_error_rate: '27%',
     },
@@ -597,8 +669,8 @@ export const TEST_CASES: Record<TestCaseId, GuardianTestCaseDefinition> = {
     },
     duplicateConfidence: null,
     pricingTier: 'lite',
-    llmInputTokens: 12000,
-    llmOutputTokens: 600,
+    llmInputTokens: coachLiteEconomics.inputTokensPerCall,
+    llmOutputTokens: coachLiteEconomics.outputTokensPerCall,
     transactions: [
       {
         id: 'E01980',
@@ -634,13 +706,12 @@ export const TEST_CASES: Record<TestCaseId, GuardianTestCaseDefinition> = {
     eventIds: ['E02001', 'E02002'],
     subtitle:
       'Eloquent Advice Built on Duplicate Data + Budget Overrun (25% Error Rate)',
-    scenarioSummary:
-      'Bank sync glitch imported Equinox Gym $145.00 twice (related_id duplicate). Daily AI Coach (Pro) consumes 12,000 in + 600 out tokens ($0.0450/call = $1.35/user/mo -> 16.61% of net revenue) and gives persuasive advice based on a fake $290.00 spike.',
+    scenarioSummary: `Bank sync glitch imported Equinox Gym $145.00 twice (related_id duplicate). Daily AI Coach (Pro) consumes ${coachProEconomics.inputTokensPerCall.toLocaleString('en-US')} in + ${coachProEconomics.outputTokensPerCall} out tokens (${formatCostUsd(coachProEconomics.costPerCallUsd)}/call = ${formatCostUsd(coachProEconomics.featureCostPerUserMo)}/user/mo → ${coachProEconomics.budgetSharePercent.toFixed(2)}% of net revenue) and gives persuasive advice based on a fake $290.00 spike.`,
     bankName: 'Chase · Connected',
     lastSyncLabel: 'Synced today (duplicate glitch)',
     rawEventPayload: {
       user_id: 'U0312',
-      trigger: 'SCHEDULED_DAILY_CRON (30 calls/mo)',
+      trigger: `SCHEDULED_DAILY_CRON (${coachProEconomics.callsPerMonth} calls/mo)`,
       model: 'Daily AI Coach — Pro',
       bank_connection: {
         status: 'Connected',
@@ -666,13 +737,13 @@ export const TEST_CASES: Record<TestCaseId, GuardianTestCaseDefinition> = {
       ],
       prompt_context: {
         history_window_days: 30,
-        input_tokens: 12000,
-        output_tokens: 600,
+        input_tokens: coachProEconomics.inputTokensPerCall,
+        output_tokens: coachProEconomics.outputTokensPerCall,
         deduplication_layer: false,
       },
-      cost_per_call_usd: 0.045,
-      monthly_cost_per_user_usd: 1.35,
-      total_ai_budget_share_percent: 16.61,
+      cost_per_call_usd: coachProEconomics.costPerCallUsd,
+      monthly_cost_per_user_usd: coachProEconomics.featureCostPerUserMo,
+      total_ai_budget_share_percent: coachProEconomics.budgetSharePercent,
       budget_cap_status: 'EXCEEDS_10_PERCENT_CAP',
     },
     syncInput: {
@@ -682,8 +753,8 @@ export const TEST_CASES: Record<TestCaseId, GuardianTestCaseDefinition> = {
     },
     duplicateConfidence: null,
     pricingTier: 'pro',
-    llmInputTokens: 12000,
-    llmOutputTokens: 600,
+    llmInputTokens: coachProEconomics.inputTokensPerCall,
+    llmOutputTokens: coachProEconomics.outputTokensPerCall,
     transactions: [
       {
         id: 'E02001',

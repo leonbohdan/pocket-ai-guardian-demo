@@ -20,6 +20,7 @@ import {
   Wallet,
   X,
 } from 'lucide-vue-next'
+import { FEATURE_VARIANTS } from '../data/testCases'
 import type {
   CategoryBudgetSummary,
   FeatureVariantId,
@@ -29,10 +30,14 @@ import type {
   TransactionItem,
 } from '../types/guardian'
 import {
+  AI_BUDGET_CAP_PERCENT,
   AVAILABLE_CATEGORIES,
+  formatCostUsd,
   formatUsd,
   getEffectiveCategory,
 } from '../utils/guardianEngine'
+
+const coachProSpec = FEATURE_VARIANTS['coach-pro']
 
 const props = defineProps<{
   activeVariantId: FeatureVariantId
@@ -549,7 +554,7 @@ function headerShieldBadge() {
               <div class="flex items-start gap-2">
                 <AlertTriangle class="mt-0.5 h-4 w-4 shrink-0 text-rose-700" aria-hidden="true" />
                 <p class="leading-relaxed">
-                  <strong>Unit Economics Failure:</strong> $1.35/user/mo + $0.06 current = <strong>16.61% of net revenue (Exceeds 10% AI Budget Cap)</strong>.
+                  <strong>Unit Economics Failure:</strong> {{ formatCostUsd(coachProSpec.featureCostPerUserMo) }}/user/mo + ${{ coachProSpec.currentInsightsCostMo.toFixed(2) }} current = {{ formatCostUsd(coachProSpec.totalAiCostPerUserMo) }} (<strong>{{ coachProSpec.budgetSharePercent.toFixed(2) }}% of net revenue — Exceeds {{ AI_BUDGET_CAP_PERCENT }}% AI Budget Cap</strong>).
                 </p>
               </div>
             </div>
