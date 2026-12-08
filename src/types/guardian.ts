@@ -1,4 +1,13 @@
-export type TestCaseId = 'sync-delay' | 'duplicate' | 'categories' | 'edge-case'
+export type TestCaseId =
+  | 'sync-delay'
+  | 'duplicate'
+  | 'categories'
+  | 'edge-case'
+  | 'comp-guardian'
+  | 'comp-coach-lite'
+  | 'comp-coach-pro'
+
+export type FeatureVariantId = 'guardian' | 'coach-lite' | 'coach-pro'
 
 export type ComparisonMode = 'before' | 'guardian'
 
@@ -8,6 +17,9 @@ export type TransactionCategory =
   | 'Shopping'
   | 'Bills'
   | 'Groceries'
+  | 'Coffee'
+  | 'Fitness'
+  | 'Uncategorized'
   | 'Other'
 
 export type SyncHealthStatus = 'OK' | 'DEGRADED'
@@ -81,12 +93,37 @@ export interface PipelineTraceStep {
   detail: string
 }
 
+export interface FeatureVariantSpec {
+  id: FeatureVariantId
+  name: string
+  shortName: string
+  subtitle: string
+  recommended?: boolean
+  defaultCaseId: TestCaseId
+  trigger: string
+  callsPerMonth: string
+  featureCostPerUserMo: number
+  currentInsightsCostMo: number
+  totalAiCostPerUserMo: number
+  budgetSharePercent: number
+  budgetStatus: 'PASS' | 'EXCEEDS_CAP'
+  budgetStatusLabel: string
+  completeDataErrorRate: string
+  incompleteDataErrorRate: string
+  errorSeverity: 'ok' | 'warning' | 'danger'
+  accuracySummary: string
+  retentionImpact: string
+}
+
 export interface EngineeringMetrics {
   modelLabel: string
   inputTokens: number
   outputTokens: number
   totalTokens: number
   costUsd: number
+  monthlyCostPerUserUsd: number
+  budgetSharePercent: number
+  budgetStatus: 'PASS' | 'EXCEEDS_CAP'
   confidenceScore: number | null
   confidenceLabel: string
   gateDecision: string
@@ -112,6 +149,8 @@ export interface ActionLogEntry {
 
 export interface GuardianTestCaseDefinition {
   id: TestCaseId
+  variantId: FeatureVariantId
+  isNewComparisonCase?: boolean
   shortTitle: string
   tabLabel: string
   badge: string
@@ -119,10 +158,13 @@ export interface GuardianTestCaseDefinition {
   eventIds: string[]
   subtitle: string
   scenarioSummary: string
+  bankName?: string
+  lastSyncLabel?: string
   rawEventPayload: Record<string, unknown>
   syncInput: SyncHealthInput
   duplicateConfidence: number | null
   duplicatePairIds?: [string, string]
+  pricingTier?: 'lite' | 'pro'
   llmInputTokens: number
   llmOutputTokens: number
   categoryConfidence?: number

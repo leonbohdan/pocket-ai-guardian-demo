@@ -2,10 +2,13 @@ import { describe, expect, it } from 'vitest'
 import { TEST_CASES } from '../data/testCases'
 import {
   addCurrency,
+  calculateBudgetSharePercent,
   calculateCategoryBudgets,
   calculateImportLagHours,
   calculateLiteCostUsd,
   calculateMonthlySpend,
+  calculateProCostUsd,
+  evaluateBudgetCap,
   evaluateConfidenceGate,
   evaluateMerchantCategory,
   evaluateSyncHealth,
@@ -184,5 +187,37 @@ describe('LLM Lite Cost Formula ($0.35 / 1M input, $1.50 / 1M output)', () => {
     expect(calculateLiteCostUsd(1_000_000, 1_000_000)).toBe(1.85)
     // Case 2: 640 input ($0.000224) + 180 output ($0.000270) = $0.000494
     expect(calculateLiteCostUsd(640, 180)).toBe(0.000494)
+    // Daily AI Coach Lite: 12,000 in + 600 out = $0.0051/call ($0.153/mo for 30 calls)
+    expect(calculateLiteCostUsd(12_000, 600)).toBe(0.0051)
+  })
+})
+
+describe('Comparison Mode Unit Economics (Guardian vs Daily AI Coach Lite / Pro)', () => {
+  it('computes Daily AI Coach Pro cost ($0.045/call = $1.35/user/mo) and flags 10% budget cap violation', () => {
+    const proCallCost = calculateProCostUsd(12_000, 600)
+    expect(proCallCost).toBe(0.045)
+    expect(roundCurrency(proCallCost * 30)).toBe(1.35)
+
+    // Guardian total $0.08 / $8.4915 = 0.94% -> PASS
+    expect(calculateBudgetSharePercent(0.08)).toBe(0.94)
+    expect(evaluateBudgetCap(0.08)).toBe('PASS')
+
+    // Daily Coach Lite total $0.213 / $8.4915 = 2.51% -> PASS
+    expect(calculateBudgetSharePercent(0.213)).toBe(2.51)
+    expect(evaluateBudgetCap(0.213)).toBe('PASS')
+
+    // Daily Coach Pro total $1.410 / $8.4915 ≈ 16.60% (16.61% vs $8.49) -> EXCEEDS_CAP
+    expect(calculateBudgetSharePercent(1.41)).toBe(16.6)
+    expect(evaluateBudgetCap(1.41)).toBe('EXCEEDS_CAP')
+  })
+
+  it('classifies AMZN Mktp US*2K9 from Uncategorized -> Shopping (P = 0.94) for Test Case A', () => {
+    const amzn = TEST_CASES['comp-guardian'].transactions.find(
+      (t) => t.id === 'E01003',
+    )!
+    const result = evaluateMerchantCategory(amzn)
+    expect(result.wasCorrected).toBe(true)
+    expect(result.suggestedCategory).toBe('Shopping')
+    expect(result.confidence).toBe(0.94)
   })
 })

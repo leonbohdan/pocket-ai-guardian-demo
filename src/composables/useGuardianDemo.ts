@@ -1,11 +1,12 @@
 import { computed, getCurrentInstance, onUnmounted, reactive, ref } from 'vue'
-import { TEST_CASES } from '../data/testCases'
+import { FEATURE_VARIANTS, TEST_CASES } from '../data/testCases'
 import type {
   ActionLogEntry,
   CategoryBudgetSummary,
   ComparisonMode,
   ConfidenceGateDecision,
   EngineeringMetrics,
+  FeatureVariantId,
   PipelineTraceStep,
   SyncHealthResult,
   TestCaseId,
@@ -16,6 +17,7 @@ import {
   calculateCategoryBudgets,
   calculateLiteCostUsd,
   calculateMonthlySpend,
+  calculateProCostUsd,
   evaluateConfidenceGate,
   evaluateSyncHealth,
   formatCostUsd,
@@ -33,27 +35,40 @@ function nowTimeLabel(): string {
   return now.toTimeString().slice(0, 8)
 }
 
+function createInitialTransactionsByCase(): Record<TestCaseId, TransactionItem[]> {
+  return {
+    'sync-delay': cloneTransactions(TEST_CASES['sync-delay'].transactions),
+    duplicate: cloneTransactions(TEST_CASES.duplicate.transactions),
+    categories: cloneTransactions(TEST_CASES.categories.transactions),
+    'edge-case': cloneTransactions(TEST_CASES['edge-case'].transactions),
+    'comp-guardian': cloneTransactions(TEST_CASES['comp-guardian'].transactions),
+    'comp-coach-lite': cloneTransactions(TEST_CASES['comp-coach-lite'].transactions),
+    'comp-coach-pro': cloneTransactions(TEST_CASES['comp-coach-pro'].transactions),
+  }
+}
+
 export function useGuardianDemo() {
+  const activeVariantId = ref<FeatureVariantId>('guardian')
   const activeCaseId = ref<TestCaseId>('sync-delay')
   const mode = ref<ComparisonMode>('guardian')
   const liveAnnouncement = ref('')
 
   const state = reactive({
-    transactionsByCase: {
-      'sync-delay': cloneTransactions(TEST_CASES['sync-delay'].transactions),
-      duplicate: cloneTransactions(TEST_CASES.duplicate.transactions),
-      categories: cloneTransactions(TEST_CASES.categories.transactions),
-      'edge-case': cloneTransactions(TEST_CASES['edge-case'].transactions),
-    } as Record<TestCaseId, TransactionItem[]>,
+    transactionsByCase: createInitialTransactionsByCase(),
     syncReconnected: false,
     syncReconnecting: false,
     duplicateDecision: 'pending' as 'pending' | 'merged' | 'kept',
+    compGuardianDupDecision: 'pending' as 'pending' | 'merged' | 'kept',
+    compGuardianCatUndone: false,
     edgePopoverOpen: false,
     edgeConfirmedLegitimate: false,
+    coachLiteThumbsDown: false,
+    coachProThumbsDown: false,
     actionLog: [] as ActionLogEntry[],
     toast: {
       visible: false,
       message: '',
+      targetCaseId: null as TestCaseId | null,
       targetId: null as string | null,
       secondsLeft: 5,
       paused: false,
@@ -102,12 +117,14 @@ export function useGuardianDemo() {
     state.toast.visible = false
     state.toast.paused = false
     state.toast.targetId = null
+    state.toast.targetCaseId = null
   }
 
-  function startToast(message: string, targetId: string) {
+  function startToast(message: string, caseId: TestCaseId, targetId: string) {
     clearToastTimer()
     state.toast.visible = true
     state.toast.message = message
+    state.toast.targetCaseId = caseId
     state.toast.targetId = targetId
     state.toast.secondsLeft = 5
     state.toast.paused = false
@@ -141,13 +158,21 @@ export function useGuardianDemo() {
     })
   }
 
+  const activeVariant = computed(() => FEATURE_VARIANTS[activeVariantId.value])
   const activeCase = computed(() => TEST_CASES[activeCaseId.value])
 
-  const isGuardianActive = computed(() => mode.value === 'guardian')
-
-  const activeTransactions = computed(
-    () => state.transactionsByCase[activeCaseId.value],
+  const isGuardianActive = computed(
+    () => activeVariantId.value === 'guardian' && mode.value === 'guardian',
   )
+
+  const activeTransactions = computed(() => {
+    const txs = state.transactionsByCase[activeCaseId.value]
+    // In "Current Pocket (Before)" mode, Guardian merges/overrides are not applied
+    if (activeVariantId.value === 'guardian' && mode.value === 'before') {
+      return txs.map((tx) => ({ ...tx, merged: false }))
+    }
+    return txs
+  })
 
   const syncHealth = computed<SyncHealthResult>(() => {
     const def = activeCase.value
@@ -192,7 +217,9 @@ export function useGuardianDemo() {
   const hasPendingUndoInLog = computed(() =>
     state.actionLog.some(
       (entry) =>
-        entry.caseId === 'duplicate' && entry.canUndo && !entry.undone,
+        (entry.caseId === 'duplicate' || entry.caseId === 'comp-guardian') &&
+        entry.canUndo &&
+        !entry.undone,
     ),
   )
 
@@ -212,20 +239,94 @@ export function useGuardianDemo() {
         user_feedback_signal: 'negative_feedback_logged',
       }
     }
+    if (activeCaseId.value === 'comp-coach-lite' && state.coachLiteThumbsDown) {
+      return {
+        ...base,
+        user_feedback_signal: 'thumbs_down',
+        retention_risk: 'HIGH_DISTRUST_CHURN',
+      }
+    }
+    if (activeCaseId.value === 'comp-coach-pro' && state.coachProThumbsDown) {
+      return {
+        ...base,
+        user_feedback_signal: 'thumbs_down',
+        retention_risk: 'HIGH_DUPLICATE_HALLUCINATION',
+      }
+    }
     return base
   })
 
   const engineeringMetrics = computed<EngineeringMetrics>(() => {
     const def = activeCase.value
-    const guardian = isGuardianActive.value
+    const variant = activeVariant.value
 
-    if (!guardian) {
+    // Control Scenario 1: Daily AI Coach — Lite
+    if (def.variantId === 'coach-lite') {
+      const callCost = calculateLiteCostUsd(
+        def.llmInputTokens,
+        def.llmOutputTokens,
+      )
+      return {
+        modelLabel: 'Daily AI Coach — Lite ($0.35/1M in · $1.50/1M out)',
+        inputTokens: def.llmInputTokens,
+        outputTokens: def.llmOutputTokens,
+        totalTokens: def.llmInputTokens + def.llmOutputTokens,
+        costUsd: callCost,
+        monthlyCostPerUserUsd: variant.totalAiCostPerUserMo,
+        budgetSharePercent: variant.budgetSharePercent,
+        budgetStatus: variant.budgetStatus,
+        confidenceScore: null,
+        confidenceLabel: 'No Pre-Validation (27% err)',
+        gateDecision: 'BYPASSED (NO SYNC GUARD)',
+        guardrails: {
+          undoRateLabel: 'No Guardrails / No Undo',
+          undoRateOk: false,
+          precisionLabel: '27% Error on Incomplete Data',
+          precisionOk: false,
+          humanInTheLoop: false,
+        },
+      }
+    }
+
+    // Control Scenario 2: Daily AI Coach — Pro
+    if (def.variantId === 'coach-pro') {
+      const callCost = calculateProCostUsd(
+        def.llmInputTokens,
+        def.llmOutputTokens,
+      )
+      return {
+        modelLabel: 'Daily AI Coach — Pro ($3.00/1M in · $15.00/1M out)',
+        inputTokens: def.llmInputTokens,
+        outputTokens: def.llmOutputTokens,
+        totalTokens: def.llmInputTokens + def.llmOutputTokens,
+        costUsd: callCost,
+        monthlyCostPerUserUsd: variant.totalAiCostPerUserMo,
+        budgetSharePercent: variant.budgetSharePercent,
+        budgetStatus: variant.budgetStatus,
+        confidenceScore: null,
+        confidenceLabel: 'No Dedup Layer (25% err)',
+        gateDecision: 'BUDGET CAP EXCEEDED (16.61%)',
+        guardrails: {
+          undoRateLabel: 'Exceeds 10% AI Budget Cap',
+          undoRateOk: false,
+          precisionLabel: '25% Error on Dirty Data',
+          precisionOk: false,
+          humanInTheLoop: false,
+        },
+      }
+    }
+
+    // Variant: AI Data Guardian (Before vs With toggle)
+    if (!isGuardianActive.value) {
       return {
         modelLabel: 'Disabled (Current Pocket)',
         inputTokens: 0,
         outputTokens: 0,
         totalTokens: 0,
         costUsd: 0,
+        monthlyCostPerUserUsd: variant.currentInsightsCostMo,
+        budgetSharePercent: 0.71,
+        budgetStatus: 'PASS',
         confidenceScore: null,
         confidenceLabel: 'N/A (No Guard)',
         gateDecision: 'BYPASSED',
@@ -247,6 +348,9 @@ export function useGuardianDemo() {
         outputTokens: sh.outputTokens,
         totalTokens: sh.totalTokens,
         costUsd: sh.costUsd,
+        monthlyCostPerUserUsd: variant.totalAiCostPerUserMo,
+        budgetSharePercent: variant.budgetSharePercent,
+        budgetStatus: variant.budgetStatus,
         confidenceScore: 1,
         confidenceLabel: '1.00 (Deterministic)',
         gateDecision: sh.status,
@@ -275,6 +379,8 @@ export function useGuardianDemo() {
       gateDecision = `${confidenceGate.value} (0.70 <= P < 0.90)`
     } else if (def.id === 'categories') {
       gateDecision = 'MERCHANT_MISMATCH_FIX'
+    } else if (def.id === 'comp-guardian') {
+      gateDecision = 'SYNC_BLOCK + SAFE_DUP (P=0.78) + CAT (P=0.94)'
     }
 
     return {
@@ -283,9 +389,16 @@ export function useGuardianDemo() {
       outputTokens,
       totalTokens,
       costUsd,
+      monthlyCostPerUserUsd: variant.totalAiCostPerUserMo,
+      budgetSharePercent: variant.budgetSharePercent,
+      budgetStatus: variant.budgetStatus,
       confidenceScore: confidence,
       confidenceLabel:
-        confidence !== null ? `${confidence.toFixed(2)} (${Math.round(confidence * 100)}%)` : 'N/A',
+        def.id === 'comp-guardian'
+          ? 'Dup 0.78 · Cat 0.94'
+          : confidence !== null
+            ? `${confidence.toFixed(2)} (${Math.round(confidence * 100)}%)`
+            : 'N/A',
       gateDecision,
       guardrails: {
         undoRateLabel: 'Undo Rate < 3% (1.8%)',
@@ -299,10 +412,90 @@ export function useGuardianDemo() {
 
   const pipelineTrace = computed<PipelineTraceStep[]>(() => {
     const def = activeCase.value
-    const guardian = isGuardianActive.value
 
-    if (!guardian) {
-      const beforeUiAction: Record<TestCaseId, string> = {
+    // New Comparison Case B: Daily AI Coach — Lite
+    if (def.id === 'comp-coach-lite') {
+      return [
+        {
+          stage: 'raw_input',
+          label: '1. Input — Bank of America (4d sync_failed)',
+          status: 'warning',
+          summary: '12,000 input tokens (30-day history)',
+          detail:
+            'Bank of America sync_failed for 4 days; 0 grocery/utility transactions imported ($118 spent un-synced).',
+        },
+        {
+          stage: 'rules_gate',
+          label: '2. Pre-Validation Check',
+          status: 'error',
+          summary: 'SKIPPED — No Sync Health Guard',
+          detail:
+            'Scheduled daily cron does not check sync_failed or missing days before calling the LLM.',
+        },
+        {
+          stage: 'model_trigger',
+          label: '3. Daily AI Coach (Lite) Inference',
+          status: 'warning',
+          summary: '12,600 tokens · $0.0051/call ($0.153/user/mo)',
+          detail:
+            'Model reads $0.00 in Groceries this week and hallucinates praise (27% factual error rate on incomplete data).',
+        },
+        {
+          stage: 'ui_action',
+          label: '4. Output — Misleading Praise Card',
+          status: 'error',
+          summary: state.coachLiteThumbsDown
+            ? 'User clicked 👎 (thumbs_down) -> Distrust & Churn'
+            : 'Generates "$0.00 Groceries — 100% under budget!"',
+          detail:
+            'User knows they spent $118 -> loses trust in Pocket accuracy and cancels renewal.',
+        },
+      ]
+    }
+
+    // New Comparison Case C: Daily AI Coach — Pro
+    if (def.id === 'comp-coach-pro') {
+      return [
+        {
+          stage: 'raw_input',
+          label: '1. Input — Duplicate Equinox Gym ($145 x 2)',
+          status: 'warning',
+          summary: '12,000 input tokens (30-day history)',
+          detail:
+            'Bank sync glitch imported Equinox Gym $145.00 twice on 2026-09-01 (same related_id eqx-2026-09-01).',
+        },
+        {
+          stage: 'rules_gate',
+          label: '2. Pre-Validation / Deduplication Layer',
+          status: 'error',
+          summary: 'SKIPPED — No Deduplicator',
+          detail:
+            'Pro model receives raw duplicated $290.00 Fitness total with zero duplicate filtering.',
+        },
+        {
+          stage: 'model_trigger',
+          label: '3. Daily AI Coach (Pro) Inference',
+          status: 'error',
+          summary: '$0.0450/call = $1.35/user/mo (16.61% Budget Cap!)',
+          detail:
+            'Eloquent Pro response costs 9x Lite, violates 10% AI budget cap ($1.41 total / $8.4915 net rev), and still has 25% dirty-data error.',
+        },
+        {
+          stage: 'ui_action',
+          label: '4. Output — Garbage In, Garbage Out Advice',
+          status: 'error',
+          summary: state.coachProThumbsDown
+            ? 'User clicked 👎 — Rejected bogus "$1,740/yr" advice'
+            : 'Advises downgrading a non-existent 2nd gym membership',
+          detail:
+            'Confident wrong math ("+100% to $290.00") breaks trust while blowing unit economics.',
+        },
+      ]
+    }
+
+    // Before vs With AI Data Guardian toggle for Guardian cases
+    if (!isGuardianActive.value) {
+      const beforeUiAction: Record<string, string> = {
         'sync-delay':
           'Silently displays incomplete balance & misleading "$0.00 spent" AI Insight -> user distrust / support ticket.',
         duplicate:
@@ -311,6 +504,8 @@ export function useGuardianDemo() {
           'Imports wrong bank categories (Uber Eats->Transport, Bolt->Dining, IKEA->Bills), skewing budget bars.',
         'edge-case':
           'No confidence calibration — naive duplicate rule risks false-positive alert fatigue or auto-deletion.',
+        'comp-guardian':
+          'Shows stale Chase sync with broken $0 weekly insight, unflagged Starbucks pair, and Uncategorized AMZN Mktp.',
       }
       return [
         {
@@ -339,7 +534,56 @@ export function useGuardianDemo() {
           label: '4. UI Action',
           status: 'error',
           summary: 'Degraded User Trust',
-          detail: beforeUiAction[def.id],
+          detail: beforeUiAction[def.id] ?? 'Unvalidated bank feed rendered.',
+        },
+      ]
+    }
+
+    // New Comparison Case A: AI Data Guardian Combined
+    if (def.id === 'comp-guardian') {
+      const callCost = calculateLiteCostUsd(
+        def.llmInputTokens,
+        def.llmOutputTokens,
+      )
+      let dupOutcome = 'Human-in-the-loop Card (No Auto-Delete)'
+      if (state.compGuardianDupDecision === 'merged') {
+        dupOutcome = `Merged duplicate (-$5.40) · Balance ${formatUsd(monthlySpendUsd.value)}`
+      } else if (state.compGuardianDupDecision === 'kept') {
+        dupOutcome = `Kept both Starbucks charges · Balance ${formatUsd(monthlySpendUsd.value)}`
+      }
+
+      return [
+        {
+          stage: 'raw_input',
+          label: '1. Sync Health Guard (38h Chase Delay)',
+          status: 'warning',
+          summary: 'sync_failed > 24h -> Weekly $0 Insight Blocked',
+          detail:
+            'Deterministically detects 38h sync lag on Chase and pauses automated $0/low-spend AI Insight generation.',
+        },
+        {
+          stage: 'rules_gate',
+          label: '2. Safe Duplicate Check (Starbucks $5.40 x 2)',
+          status: 'ai',
+          summary: 'P = 0.78 (< 0.90 auto-merge threshold)',
+          detail:
+            '7 min apart (10:12 AM & 10:19 AM) -> Does NOT auto-delete; surfaces Merge / Keep Both card with 1-click Undo.',
+        },
+        {
+          stage: 'model_trigger',
+          label: '3. Merchant Classifier (LLM Lite)',
+          status: 'ai',
+          summary: `AMZN Mktp US*2K9 -> Shopping (P = 0.94 · ~${formatCostUsd(callCost)})`,
+          detail: `Single lightweight validation pass (${def.llmInputTokens} in / ${def.llmOutputTokens} out tokens = ${formatCostUsd(callCost)}).`,
+        },
+        {
+          stage: 'ui_action',
+          label: '4. Output — Safe Banner + HITL Card + Quick Chip',
+          status: 'ok',
+          summary: dupOutcome,
+          detail: state.compGuardianCatUndone
+            ? 'AMZN Mktp category reverted to Uncategorized via 1-click Undo chip.'
+            : 'Yellow delay banner + Starbucks HITL verification card + AMZN Mktp Shopping [Undo] chip.',
         },
       ]
     }
@@ -510,15 +754,34 @@ export function useGuardianDemo() {
 
   // --- Interactive Actions ---
 
+  function selectVariant(variantId: FeatureVariantId) {
+    activeVariantId.value = variantId
+    const spec = FEATURE_VARIANTS[variantId]
+    if (variantId === 'guardian') {
+      mode.value = 'guardian'
+      if (TEST_CASES[activeCaseId.value].variantId !== 'guardian') {
+        activeCaseId.value = spec.defaultCaseId
+      }
+    } else {
+      activeCaseId.value = spec.defaultCaseId
+      dismissToast()
+    }
+    announce(`Switched comparison variant to ${spec.name}`)
+  }
+
   function selectCase(caseId: TestCaseId) {
     activeCaseId.value = caseId
-    if (caseId !== 'duplicate') {
+    activeVariantId.value = TEST_CASES[caseId].variantId
+    if (caseId !== 'duplicate' && caseId !== 'comp-guardian') {
       dismissToast()
     }
   }
 
   function setMode(nextMode: ComparisonMode) {
     mode.value = nextMode
+    if (nextMode === 'before') {
+      dismissToast()
+    }
     announce(
       nextMode === 'guardian'
         ? 'Switched to With AI Data Guardian view'
@@ -548,6 +811,10 @@ export function useGuardianDemo() {
   }
 
   function mergeDuplicate() {
+    if (activeCaseId.value === 'comp-guardian') {
+      mergeCompGuardianDuplicate()
+      return
+    }
     if (state.duplicateDecision === 'merged') {
       return
     }
@@ -566,6 +833,7 @@ export function useGuardianDemo() {
     )
     startToast(
       `Duplicate merged (-${formatUsd(result.mergedAmountUsd)})`,
+      'duplicate',
       'E00080',
     )
     announce(
@@ -573,7 +841,67 @@ export function useGuardianDemo() {
     )
   }
 
-  function undoMerge() {
+  function mergeCompGuardianDuplicate() {
+    if (state.compGuardianDupDecision === 'merged') {
+      return
+    }
+    const result = mergeDuplicateTransaction(
+      state.transactionsByCase['comp-guardian'],
+      'E01002',
+    )
+    state.transactionsByCase['comp-guardian'] = result.transactions
+    state.compGuardianDupDecision = 'merged'
+
+    pushLog(
+      'comp-guardian',
+      'duplicate_merged',
+      `Merged E01002 (Starbucks -${formatUsd(result.mergedAmountUsd)}). Total spend: ${formatUsd(result.newMonthlySpendUsd)}.`,
+      { canUndo: true, undoTargetId: 'E01002' },
+    )
+    startToast(
+      `Duplicate merged (-${formatUsd(result.mergedAmountUsd)})`,
+      'comp-guardian',
+      'E01002',
+    )
+    announce(
+      `Merged Starbucks duplicate (-$5.40). Total spend updated to ${formatUsd(result.newMonthlySpendUsd)}.`,
+    )
+  }
+
+  function undoMerge(explicitCaseId?: TestCaseId) {
+    const targetCase =
+      explicitCaseId ??
+      state.toast.targetCaseId ??
+      (activeCaseId.value === 'comp-guardian' ? 'comp-guardian' : 'duplicate')
+
+    if (targetCase === 'comp-guardian') {
+      const result = undoDuplicateMerge(
+        state.transactionsByCase['comp-guardian'],
+        'E01002',
+      )
+      if (result.restoredAmountUsd <= 0) {
+        return
+      }
+      state.transactionsByCase['comp-guardian'] = result.transactions
+      state.compGuardianDupDecision = 'pending'
+      dismissToast()
+
+      for (const entry of state.actionLog) {
+        if (entry.caseId === 'comp-guardian' && entry.canUndo && !entry.undone) {
+          entry.undone = true
+        }
+      }
+      pushLog(
+        'comp-guardian',
+        'undo_executed',
+        `Restored E01002 (Starbucks +${formatUsd(result.restoredAmountUsd)}). Total restored to ${formatUsd(result.newMonthlySpendUsd)}.`,
+      )
+      announce(
+        `Merge undone. Total restored to ${formatUsd(result.newMonthlySpendUsd)}.`,
+      )
+      return
+    }
+
     const result = undoDuplicateMerge(
       state.transactionsByCase.duplicate,
       'E00080',
@@ -602,6 +930,18 @@ export function useGuardianDemo() {
   }
 
   function keepBothDuplicates() {
+    if (activeCaseId.value === 'comp-guardian') {
+      state.compGuardianDupDecision = 'kept'
+      dismissToast()
+      pushLog(
+        'comp-guardian',
+        'keep_both_confirmed',
+        `User kept both Starbucks $5.40 charges (10:12 & 10:19 AM). Balance unchanged at ${formatUsd(monthlySpendUsd.value)}.`,
+      )
+      announce('Kept both Starbucks charges without changing balance.')
+      return
+    }
+
     state.duplicateDecision = 'kept'
     dismissToast()
     pushLog(
@@ -612,13 +952,42 @@ export function useGuardianDemo() {
     announce('Kept both transactions without changing balance.')
   }
 
+  function toggleCompGuardianAmazonUndo() {
+    const tx = state.transactionsByCase['comp-guardian'].find(
+      (t) => t.id === 'E01003',
+    )
+    if (!tx) {
+      return
+    }
+    if (!state.compGuardianCatUndone) {
+      state.compGuardianCatUndone = true
+      tx.categoryOverride = 'Uncategorized'
+      pushLog(
+        'comp-guardian',
+        'category_undo_clicked',
+        'Reverted AMZN Mktp US*2K9 (E01003) from Shopping back to Uncategorized.',
+      )
+      announce('Reverted AMZN Mktp category to Uncategorized.')
+    } else {
+      state.compGuardianCatUndone = false
+      tx.categoryOverride = undefined
+      pushLog(
+        'comp-guardian',
+        'category_reapplied',
+        'Re-applied AI category Shopping to AMZN Mktp US*2K9 (E01003).',
+      )
+      announce('Re-applied Shopping category to AMZN Mktp.')
+    }
+  }
+
   function overrideCategory(txId: string, nextCategory: TransactionCategory) {
     const list = state.transactionsByCase.categories
     const target = list.find((tx) => tx.id === txId)
     if (!target) {
       return
     }
-    const previous = target.categoryOverride ?? target.aiCategory ?? target.rawCategory
+    const previous =
+      target.categoryOverride ?? target.aiCategory ?? target.rawCategory
     if (previous === nextCategory) {
       return
     }
@@ -650,29 +1019,50 @@ export function useGuardianDemo() {
     )
   }
 
+  function sendCoachThumbsDown(variant: 'coach-lite' | 'coach-pro') {
+    if (variant === 'coach-lite') {
+      state.coachLiteThumbsDown = true
+      pushLog(
+        'comp-coach-lite',
+        'thumbs_down',
+        'User clicked 👎 on hallucinated "$0.00 Groceries" praise (actual spend $118 un-synced) -> Distrust & Churn.',
+      )
+      announce('Logged thumbs down feedback on Daily AI Coach Lite insight.')
+    } else {
+      state.coachProThumbsDown = true
+      pushLog(
+        'comp-coach-pro',
+        'thumbs_down',
+        'User clicked 👎 on duplicate-driven "$290 Equinox" advice -> Garbage In, Garbage Out distrust.',
+      )
+      announce('Logged thumbs down feedback on Daily AI Coach Pro insight.')
+    }
+  }
+
   function resetDemo() {
     clearToastTimer()
     if (reconnectTimer !== null) {
       clearTimeout(reconnectTimer)
       reconnectTimer = null
     }
-    state.transactionsByCase = {
-      'sync-delay': cloneTransactions(TEST_CASES['sync-delay'].transactions),
-      duplicate: cloneTransactions(TEST_CASES.duplicate.transactions),
-      categories: cloneTransactions(TEST_CASES.categories.transactions),
-      'edge-case': cloneTransactions(TEST_CASES['edge-case'].transactions),
-    }
+    state.transactionsByCase = createInitialTransactionsByCase()
     state.syncReconnected = false
     state.syncReconnecting = false
     state.duplicateDecision = 'pending'
+    state.compGuardianDupDecision = 'pending'
+    state.compGuardianCatUndone = false
     state.edgePopoverOpen = false
     state.edgeConfirmedLegitimate = false
+    state.coachLiteThumbsDown = false
+    state.coachProThumbsDown = false
     state.actionLog = []
     dismissToast()
-    announce('Demo reset to initial state across all 4 test cases.')
+    announce('Demo reset to initial state across all test cases.')
   }
 
   return {
+    activeVariantId,
+    activeVariant,
     activeCaseId,
     activeCase,
     mode,
@@ -689,6 +1079,7 @@ export function useGuardianDemo() {
     engineeringMetrics,
     pipelineTrace,
     liveAnnouncement,
+    selectVariant,
     selectCase,
     setMode,
     toggleMode,
@@ -696,9 +1087,11 @@ export function useGuardianDemo() {
     mergeDuplicate,
     undoMerge,
     keepBothDuplicates,
+    toggleCompGuardianAmazonUndo,
     overrideCategory,
     toggleEdgePopover,
     confirmEdgeLegitimate,
+    sendCoachThumbsDown,
     dismissToast,
     pauseToastTimer,
     resumeToastTimer,
