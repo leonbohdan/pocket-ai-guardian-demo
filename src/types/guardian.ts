@@ -93,6 +93,38 @@ export interface PipelineTraceStep {
   detail: string
 }
 
+export interface ScenarioUnitEconomicsInput {
+  pricingTier: 'lite' | 'pro'
+  inputTokensPerCall: number
+  outputTokensPerCall: number
+  callsPerMonth: number
+  paidUsers?: number
+  netRevenuePerUserUsd?: number
+  otherVariableCostsUsd?: number
+  currentInsightsCostMo?: number
+  additionalLifetimeMonths?: number
+}
+
+export interface ScenarioUnitEconomics {
+  pricingTier: 'lite' | 'pro'
+  inputTokensPerCall: number
+  outputTokensPerCall: number
+  callsPerMonth: number
+  costPerCallUsd: number
+  featureCostPerUserMo: number
+  currentInsightsCostMo: number
+  totalAiCostPerUserMo: number
+  budgetSharePercent: number
+  budgetStatus: 'PASS' | 'EXCEEDS_CAP'
+  paidUsers: number
+  fleetFeatureCostMo: number
+  fleetTotalAiCostMo: number
+  monthlyContributionPerUserUsd: number
+  contributionPerRetainedUserUsd: number
+  breakEvenRenewalLiftPp: number
+  breakEvenRetainedUsers: number
+}
+
 export interface FeatureVariantSpec {
   id: FeatureVariantId
   name: string
@@ -102,12 +134,19 @@ export interface FeatureVariantSpec {
   defaultCaseId: TestCaseId
   trigger: string
   callsPerMonth: string
+  unitEconomics: ScenarioUnitEconomics
+  costPerCallUsd: number
   featureCostPerUserMo: number
   currentInsightsCostMo: number
   totalAiCostPerUserMo: number
   budgetSharePercent: number
   budgetStatus: 'PASS' | 'EXCEEDS_CAP'
   budgetStatusLabel: string
+  fleetFeatureCostMo: number
+  fleetTotalAiCostMo: number
+  contributionPerRetainedUserUsd: number
+  breakEvenRenewalLiftPp: number
+  breakEvenRetainedUsers: number
   completeDataErrorRate: string
   incompleteDataErrorRate: string
   errorSeverity: 'ok' | 'warning' | 'danger'

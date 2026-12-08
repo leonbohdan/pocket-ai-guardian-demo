@@ -14,10 +14,19 @@ import type {
   TransactionItem,
 } from '../types/guardian'
 import {
+  AI_BUDGET_CAP_PERCENT,
+  CURRENT_INSIGHTS_MONTHLY_COST_USD,
+  LITE_INPUT_RATE_PER_MILLION,
+  LITE_OUTPUT_RATE_PER_MILLION,
+  NET_REVENUE_PER_PAID_USER_USD,
+  PRO_INPUT_RATE_PER_MILLION,
+  PRO_OUTPUT_RATE_PER_MILLION,
+  calculateBudgetSharePercent,
   calculateCategoryBudgets,
   calculateLiteCostUsd,
   calculateMonthlySpend,
   calculateProCostUsd,
+  evaluateBudgetCap,
   evaluateConfidenceGate,
   evaluateSyncHealth,
   formatCostUsd,
@@ -267,7 +276,7 @@ export function useGuardianDemo() {
         def.llmOutputTokens,
       )
       return {
-        modelLabel: 'Daily AI Coach — Lite ($0.35/1M in · $1.50/1M out)',
+        modelLabel: `Daily AI Coach — Lite ($${LITE_INPUT_RATE_PER_MILLION.toFixed(2)}/1M in · $${LITE_OUTPUT_RATE_PER_MILLION.toFixed(2)}/1M out)`,
         inputTokens: def.llmInputTokens,
         outputTokens: def.llmOutputTokens,
         totalTokens: def.llmInputTokens + def.llmOutputTokens,
@@ -295,7 +304,7 @@ export function useGuardianDemo() {
         def.llmOutputTokens,
       )
       return {
-        modelLabel: 'Daily AI Coach — Pro ($3.00/1M in · $15.00/1M out)',
+        modelLabel: `Daily AI Coach — Pro ($${PRO_INPUT_RATE_PER_MILLION.toFixed(2)}/1M in · $${PRO_OUTPUT_RATE_PER_MILLION.toFixed(2)}/1M out)`,
         inputTokens: def.llmInputTokens,
         outputTokens: def.llmOutputTokens,
         totalTokens: def.llmInputTokens + def.llmOutputTokens,
@@ -305,9 +314,9 @@ export function useGuardianDemo() {
         budgetStatus: variant.budgetStatus,
         confidenceScore: null,
         confidenceLabel: 'No Dedup Layer (25% err)',
-        gateDecision: 'BUDGET CAP EXCEEDED (16.61%)',
+        gateDecision: `BUDGET CAP EXCEEDED (${variant.budgetSharePercent.toFixed(2)}%)`,
         guardrails: {
-          undoRateLabel: 'Exceeds 10% AI Budget Cap',
+          undoRateLabel: `Exceeds ${AI_BUDGET_CAP_PERCENT}% AI Budget Cap`,
           undoRateOk: false,
           precisionLabel: '25% Error on Dirty Data',
           precisionOk: false,
@@ -324,9 +333,11 @@ export function useGuardianDemo() {
         outputTokens: 0,
         totalTokens: 0,
         costUsd: 0,
-        monthlyCostPerUserUsd: variant.currentInsightsCostMo,
-        budgetSharePercent: 0.71,
-        budgetStatus: 'PASS',
+        monthlyCostPerUserUsd: CURRENT_INSIGHTS_MONTHLY_COST_USD,
+        budgetSharePercent: calculateBudgetSharePercent(
+          CURRENT_INSIGHTS_MONTHLY_COST_USD,
+        ),
+        budgetStatus: evaluateBudgetCap(CURRENT_INSIGHTS_MONTHLY_COST_USD),
         confidenceScore: null,
         confidenceLabel: 'N/A (No Guard)',
         gateDecision: 'BYPASSED',
@@ -384,7 +395,7 @@ export function useGuardianDemo() {
     }
 
     return {
-      modelLabel: 'LLM Lite ($0.35/1M in · $1.50/1M out)',
+      modelLabel: `LLM Lite ($${LITE_INPUT_RATE_PER_MILLION.toFixed(2)}/1M in · $${LITE_OUTPUT_RATE_PER_MILLION.toFixed(2)}/1M out)`,
       inputTokens,
       outputTokens,
       totalTokens,
@@ -415,12 +426,17 @@ export function useGuardianDemo() {
 
     // New Comparison Case B: Daily AI Coach — Lite
     if (def.id === 'comp-coach-lite') {
+      const liteSpec = FEATURE_VARIANTS['coach-lite']
+      const callCost = calculateLiteCostUsd(
+        def.llmInputTokens,
+        def.llmOutputTokens,
+      )
       return [
         {
           stage: 'raw_input',
           label: '1. Input — Bank of America (4d sync_failed)',
           status: 'warning',
-          summary: '12,000 input tokens (30-day history)',
+          summary: `${def.llmInputTokens.toLocaleString('en-US')} input tokens (30-day history)`,
           detail:
             'Bank of America sync_failed for 4 days; 0 grocery/utility transactions imported ($118 spent un-synced).',
         },
@@ -436,7 +452,7 @@ export function useGuardianDemo() {
           stage: 'model_trigger',
           label: '3. Daily AI Coach (Lite) Inference',
           status: 'warning',
-          summary: '12,600 tokens · $0.0051/call ($0.153/user/mo)',
+          summary: `${(def.llmInputTokens + def.llmOutputTokens).toLocaleString('en-US')} tokens · ${formatCostUsd(callCost)}/call (${formatCostUsd(liteSpec.featureCostPerUserMo)}/user/mo)`,
           detail:
             'Model reads $0.00 in Groceries this week and hallucinates praise (27% factual error rate on incomplete data).',
         },
@@ -455,12 +471,21 @@ export function useGuardianDemo() {
 
     // New Comparison Case C: Daily AI Coach — Pro
     if (def.id === 'comp-coach-pro') {
+      const proSpec = FEATURE_VARIANTS['coach-pro']
+      const liteSpec = FEATURE_VARIANTS['coach-lite']
+      const callCost = calculateProCostUsd(
+        def.llmInputTokens,
+        def.llmOutputTokens,
+      )
+      const costMultiple = (
+        proSpec.featureCostPerUserMo / liteSpec.featureCostPerUserMo
+      ).toFixed(1)
       return [
         {
           stage: 'raw_input',
           label: '1. Input — Duplicate Equinox Gym ($145 x 2)',
           status: 'warning',
-          summary: '12,000 input tokens (30-day history)',
+          summary: `${def.llmInputTokens.toLocaleString('en-US')} input tokens (30-day history)`,
           detail:
             'Bank sync glitch imported Equinox Gym $145.00 twice on 2026-09-01 (same related_id eqx-2026-09-01).',
         },
@@ -476,9 +501,8 @@ export function useGuardianDemo() {
           stage: 'model_trigger',
           label: '3. Daily AI Coach (Pro) Inference',
           status: 'error',
-          summary: '$0.0450/call = $1.35/user/mo (16.61% Budget Cap!)',
-          detail:
-            'Eloquent Pro response costs 9x Lite, violates 10% AI budget cap ($1.41 total / $8.4915 net rev), and still has 25% dirty-data error.',
+          summary: `${formatCostUsd(callCost)}/call = ${formatCostUsd(proSpec.featureCostPerUserMo)}/user/mo (${proSpec.budgetSharePercent.toFixed(2)}% Budget Cap!)`,
+          detail: `Eloquent Pro response costs ~${costMultiple}x Lite, violates ${AI_BUDGET_CAP_PERCENT}% AI budget cap (${formatCostUsd(proSpec.totalAiCostPerUserMo)} total / $${NET_REVENUE_PER_PAID_USER_USD.toFixed(4)} net rev), and still has 25% dirty-data error.`,
         },
         {
           stage: 'ui_action',

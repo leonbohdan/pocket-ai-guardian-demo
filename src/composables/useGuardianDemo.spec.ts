@@ -108,4 +108,45 @@ describe('useGuardianDemo interactive flows (4 Test Cases)', () => {
     demo.selectCase('duplicate')
     expect(demo.monthlySpendUsd.value).toBe(91.55)
   })
+
+  it('exposes dynamically computed unit economics metrics across all 3 feature variants and Before mode', () => {
+    const demo = useGuardianDemo()
+
+    // Current Pocket (Before): baseline $0.06 / $8.4915 = 0.71%
+    demo.setMode('before')
+    expect(demo.engineeringMetrics.value.monthlyCostPerUserUsd).toBe(0.06)
+    expect(demo.engineeringMetrics.value.budgetSharePercent).toBe(0.71)
+    expect(demo.engineeringMetrics.value.budgetStatus).toBe('PASS')
+
+    // Scenario 3: AI Data Guardian (Event-Driven Lite)
+    demo.selectVariant('guardian')
+    demo.selectCase('comp-guardian')
+    expect(demo.engineeringMetrics.value.inputTokens).toBe(1500)
+    expect(demo.engineeringMetrics.value.outputTokens).toBe(250)
+    expect(demo.engineeringMetrics.value.costUsd).toBe(0.0009)
+    expect(demo.engineeringMetrics.value.monthlyCostPerUserUsd).toBe(0.0645)
+    expect(demo.engineeringMetrics.value.budgetSharePercent).toBe(0.76)
+    expect(demo.engineeringMetrics.value.budgetStatus).toBe('PASS')
+
+    // Scenario 1: Daily AI Coach — Lite
+    demo.selectVariant('coach-lite')
+    expect(demo.engineeringMetrics.value.inputTokens).toBe(12000)
+    expect(demo.engineeringMetrics.value.outputTokens).toBe(600)
+    expect(demo.engineeringMetrics.value.costUsd).toBe(0.0051)
+    expect(demo.engineeringMetrics.value.monthlyCostPerUserUsd).toBe(0.213)
+    expect(demo.engineeringMetrics.value.budgetSharePercent).toBe(2.51)
+    expect(demo.engineeringMetrics.value.budgetStatus).toBe('PASS')
+
+    // Scenario 2: Daily AI Coach — Pro
+    demo.selectVariant('coach-pro')
+    expect(demo.engineeringMetrics.value.inputTokens).toBe(12000)
+    expect(demo.engineeringMetrics.value.outputTokens).toBe(600)
+    expect(demo.engineeringMetrics.value.costUsd).toBe(0.045)
+    expect(demo.engineeringMetrics.value.monthlyCostPerUserUsd).toBe(1.41)
+    expect(demo.engineeringMetrics.value.budgetSharePercent).toBe(16.6)
+    expect(demo.engineeringMetrics.value.budgetStatus).toBe('EXCEEDS_CAP')
+    expect(demo.engineeringMetrics.value.gateDecision).toBe(
+      'BUDGET CAP EXCEEDED (16.60%)',
+    )
+  })
 })

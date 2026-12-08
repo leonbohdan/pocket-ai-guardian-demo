@@ -20,7 +20,7 @@ import type {
   PipelineTraceStep,
   TestCaseId,
 } from '../types/guardian'
-import { formatCostUsd } from '../utils/guardianEngine'
+import { AI_BUDGET_CAP_PERCENT, formatCostUsd } from '../utils/guardianEngine'
 
 const props = defineProps<{
   activeVariant: FeatureVariantSpec
@@ -107,14 +107,14 @@ function stageDotColor(status: PipelineTraceStep['status']) {
               class="inline-flex items-center gap-1 rounded-full bg-rose-100 px-2.5 py-0.5 text-[11px] font-bold text-rose-800 ring-1 ring-rose-300"
             >
               <AlertOctagon class="h-3 w-3" aria-hidden="true" />
-              <span>Budget Violation · {{ props.metrics.budgetSharePercent }}% &gt; 10% Cap</span>
+              <span>Budget Violation · {{ props.metrics.budgetSharePercent.toFixed(2) }}% &gt; {{ AI_BUDGET_CAP_PERCENT }}% Cap</span>
             </span>
             <span
               v-else
               class="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-800 ring-1 ring-emerald-200"
             >
               <CheckCircle2 class="h-3 w-3" aria-hidden="true" />
-              <span>Budget Cap PASS · {{ props.metrics.budgetSharePercent }}%</span>
+              <span>Budget Cap PASS · {{ props.metrics.budgetSharePercent.toFixed(2) }}%</span>
             </span>
           </div>
 
@@ -222,7 +222,7 @@ function stageDotColor(status: PipelineTraceStep['status']) {
             {{ formatCostUsd(props.metrics.costUsd) }}
           </p>
           <p class="truncate text-[10px] text-slate-500">
-            Total ${{ props.metrics.monthlyCostPerUserUsd.toFixed(props.activeVariant.id === 'guardian' ? 2 : 3) }}/user/mo
+            Total {{ formatCostUsd(props.metrics.monthlyCostPerUserUsd) }}/user/mo
           </p>
         </div>
 
@@ -235,7 +235,7 @@ function stageDotColor(status: PipelineTraceStep['status']) {
             {{ props.metrics.confidenceLabel }}
           </p>
           <p class="truncate text-[10px] text-slate-500">
-            Budget share: {{ props.metrics.budgetSharePercent }}%
+            Budget share: {{ props.metrics.budgetSharePercent.toFixed(2) }}%
           </p>
         </div>
 

@@ -7,6 +7,18 @@ import {
 } from 'lucide-vue-next'
 import { FEATURE_VARIANT_ORDER, FEATURE_VARIANTS } from '../data/testCases'
 import type { FeatureVariantId } from '../types/guardian'
+import {
+  ADDITIONAL_LIFETIME_MONTHS,
+  AI_BUDGET_CAP_PERCENT,
+  AI_BUDGET_CAP_USD,
+  CURRENT_INSIGHTS_MONTHLY_COST_USD,
+  NET_REVENUE_PER_PAID_USER_USD,
+  PAID_USER_BASE,
+  REMAINING_AI_BUDGET_USD,
+  formatBreakEvenLiftPp,
+  formatCostUsd,
+  formatUsdWithCommas,
+} from '../utils/guardianEngine'
 
 const props = defineProps<{
   activeVariantId: FeatureVariantId
@@ -40,7 +52,7 @@ function activeColClass(vid: FeatureVariantId): string {
         Comparison Matrix · Unit Economics &amp; Accuracy
       </h2>
       <p class="text-[11px] text-slate-500">
-        AI Budget Cap: ≤ 10% of $8.4915 net revenue ($0.849/user/mo) · Current Insights baseline: $0.06/mo
+        AI Budget Cap: ≤ {{ AI_BUDGET_CAP_PERCENT }}% of ${{ NET_REVENUE_PER_PAID_USER_USD.toFixed(4) }} net revenue (${{ AI_BUDGET_CAP_USD.toFixed(5) }}/mo · ${{ REMAINING_AI_BUDGET_USD.toFixed(5) }} left after ${{ CURRENT_INSIGHTS_MONTHLY_COST_USD.toFixed(2) }} baseline) · {{ PAID_USER_BASE.toLocaleString('en-US') }} paid users
       </p>
     </div>
 
@@ -123,21 +135,39 @@ function activeColClass(vid: FeatureVariantId): string {
               :class="activeColClass(vid)"
             >
               <strong class="text-xs text-slate-900">
-                {{
-                  vid === 'guardian'
-                    ? '~$0.02'
-                    : `$${FEATURE_VARIANTS[vid].featureCostPerUserMo.toFixed(3)}`
-                }}
+                {{ formatCostUsd(FEATURE_VARIANTS[vid].featureCostPerUserMo) }}
               </strong>
+              <span class="ml-1 text-[10px] text-slate-500">
+                ({{ formatCostUsd(FEATURE_VARIANTS[vid].costPerCallUsd) }}/call)
+              </span>
               <span class="block text-[10px] text-slate-500">
-                + $0.06 Insights = ${{ FEATURE_VARIANTS[vid].totalAiCostPerUserMo.toFixed(vid === 'guardian' ? 2 : 3) }}/mo
+                + ${{ FEATURE_VARIANTS[vid].currentInsightsCostMo.toFixed(2) }} Insights = {{ formatCostUsd(FEATURE_VARIANTS[vid].totalAiCostPerUserMo) }}/mo
               </span>
             </td>
           </tr>
 
           <tr>
             <th scope="row" class="bg-slate-50/50 px-3.5 py-2.5 font-semibold text-slate-900">
-              AI Budget Share (≤ 10%)
+              Monthly Cost ({{ PAID_USER_BASE.toLocaleString('en-US') }} Users)
+            </th>
+            <td
+              v-for="vid in FEATURE_VARIANT_ORDER"
+              :key="vid"
+              class="px-3.5 py-2.5 tabular-nums"
+              :class="activeColClass(vid)"
+            >
+              <strong class="text-xs text-slate-900">
+                {{ formatUsdWithCommas(FEATURE_VARIANTS[vid].fleetFeatureCostMo) }}
+              </strong>
+              <span class="block text-[10px] text-slate-500">
+                Total AI: {{ formatUsdWithCommas(FEATURE_VARIANTS[vid].fleetTotalAiCostMo) }}/mo
+              </span>
+            </td>
+          </tr>
+
+          <tr>
+            <th scope="row" class="bg-slate-50/50 px-3.5 py-2.5 font-semibold text-slate-900">
+              AI Budget Share (≤ {{ AI_BUDGET_CAP_PERCENT }}%)
             </th>
             <td
               v-for="vid in FEATURE_VARIANT_ORDER"
@@ -158,6 +188,30 @@ function activeColClass(vid: FeatureVariantId): string {
               >
                 <AlertOctagon class="h-3 w-3 text-rose-600" aria-hidden="true" />
                 {{ FEATURE_VARIANTS[vid].budgetStatusLabel }}
+              </span>
+            </td>
+          </tr>
+
+          <tr>
+            <th scope="row" class="bg-slate-50/50 px-3.5 py-2.5 font-semibold text-slate-900">
+              Break-Even Renewal Lift
+            </th>
+            <td
+              v-for="vid in FEATURE_VARIANT_ORDER"
+              :key="vid"
+              class="px-3.5 py-2.5 tabular-nums"
+              :class="activeColClass(vid)"
+            >
+              <strong class="text-xs text-slate-900">
+                {{ formatBreakEvenLiftPp(FEATURE_VARIANTS[vid].breakEvenRenewalLiftPp) }}
+              </strong>
+              <span class="block text-[10px] text-slate-500">
+                {{ ADDITIONAL_LIFETIME_MONTHS }}-mo contrib: {{ formatUsdWithCommas(FEATURE_VARIANTS[vid].contributionPerRetainedUserUsd) }} ·
+                {{
+                  FEATURE_VARIANTS[vid].breakEvenRetainedUsers < 1
+                    ? '< 1 retained user'
+                    : `~${Math.round(FEATURE_VARIANTS[vid].breakEvenRetainedUsers)} retained users`
+                }}
               </span>
             </td>
           </tr>

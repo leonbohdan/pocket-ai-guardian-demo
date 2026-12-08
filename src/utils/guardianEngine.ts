@@ -3,19 +3,36 @@ import type {
   CategoryBudgetSummary,
   CategoryCorrectionResult,
   ConfidenceGateDecision,
+  ScenarioUnitEconomics,
+  ScenarioUnitEconomicsInput,
   SyncHealthInput,
   SyncHealthResult,
   TransactionCategory,
   TransactionItem,
 } from '../types/guardian'
 
+export const SUBSCRIPTION_PRICE_USD = 9.99
+export const STORE_COMMISSION_RATE = 0.15
+export const NET_REVENUE_PER_PAID_USER_USD =
+  Math.round(SUBSCRIPTION_PRICE_USD * (1 - STORE_COMMISSION_RATE) * 10000) /
+  10000
+export const OTHER_VARIABLE_COSTS_USD = 0.9
+export const CURRENT_INSIGHTS_MONTHLY_COST_USD = 0.06
+export const AI_BUDGET_CAP_PERCENT = 10
+export const AI_BUDGET_CAP_USD =
+  Math.round(
+    NET_REVENUE_PER_PAID_USER_USD * (AI_BUDGET_CAP_PERCENT / 100) * 100000,
+  ) / 100000
+export const REMAINING_AI_BUDGET_USD =
+  Math.round((AI_BUDGET_CAP_USD - CURRENT_INSIGHTS_MONTHLY_COST_USD) * 100000) /
+  100000
+export const PAID_USER_BASE = 5223
+export const ADDITIONAL_LIFETIME_MONTHS = 4
+
 export const LITE_INPUT_RATE_PER_MILLION = 0.35
 export const LITE_OUTPUT_RATE_PER_MILLION = 1.5
 export const PRO_INPUT_RATE_PER_MILLION = 3.0
 export const PRO_OUTPUT_RATE_PER_MILLION = 15.0
-export const NET_REVENUE_PER_PAID_USER_USD = 8.4915
-export const AI_BUDGET_CAP_PERCENT = 10
-export const CURRENT_INSIGHTS_MONTHLY_COST_USD = 0.06
 export const MAX_SYNC_LAG_HOURS = 48
 export const HIGH_CONFIDENCE_THRESHOLD = 0.9
 export const MEDIUM_CONFIDENCE_THRESHOLD = 0.7
@@ -74,10 +91,31 @@ export function subtractCurrency(a: number, b: number): number {
   return roundCurrency(a - b)
 }
 
+export function roundToDecimals(value: number, decimals: number): number {
+  const factor = 10 ** decimals
+  const rounded = Math.round((value + Number.EPSILON) * factor) / factor
+  return Object.is(rounded, -0) ? 0 : rounded
+}
+
 export function formatUsd(amount: number): string {
   const normalized = roundCurrency(amount)
   const sign = normalized < 0 ? '-' : ''
   return `${sign}$${Math.abs(normalized).toFixed(2)}`
+}
+
+export function formatUsdWithCommas(amount: number): string {
+  const normalized = roundCurrency(amount)
+  const sign = normalized < 0 ? '-' : ''
+  const formatted = Math.abs(normalized).toLocaleString('en-US', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })
+  return `${sign}$${formatted}`
+}
+
+export function formatBreakEvenLiftPp(liftPp: number): string {
+  const decimals = liftPp < 0.1 ? 3 : 2
+  return `+${liftPp.toFixed(decimals)} p.p.`
 }
 
 export function calculateLiteCostUsd(
@@ -116,10 +154,96 @@ export function calculateBudgetSharePercent(
 
 export function evaluateBudgetCap(
   totalMonthlyAiCostUsd: number,
+  netRevenuePerUserUsd = NET_REVENUE_PER_PAID_USER_USD,
 ): 'PASS' | 'EXCEEDS_CAP' {
-  return calculateBudgetSharePercent(totalMonthlyAiCostUsd) <= AI_BUDGET_CAP_PERCENT
-    ? 'PASS'
-    : 'EXCEEDS_CAP'
+  const capUsd = netRevenuePerUserUsd * (AI_BUDGET_CAP_PERCENT / 100)
+  return totalMonthlyAiCostUsd <= capUsd + 1e-9 ? 'PASS' : 'EXCEEDS_CAP'
+}
+
+/**
+ * Computes full Pocket Case Study (Task 2) unit economics dynamically from base constants.
+ */
+export function calculateScenarioUnitEconomics(
+  input: ScenarioUnitEconomicsInput,
+): ScenarioUnitEconomics {
+  const paidUsers = input.paidUsers ?? PAID_USER_BASE
+  const netRevenuePerUserUsd =
+    input.netRevenuePerUserUsd ?? NET_REVENUE_PER_PAID_USER_USD
+  const otherVariableCostsUsd =
+    input.otherVariableCostsUsd ?? OTHER_VARIABLE_COSTS_USD
+  const currentInsightsCostMo =
+    input.currentInsightsCostMo ?? CURRENT_INSIGHTS_MONTHLY_COST_USD
+  const additionalLifetimeMonths =
+    input.additionalLifetimeMonths ?? ADDITIONAL_LIFETIME_MONTHS
+
+  const costPerCallUsd =
+    input.pricingTier === 'pro'
+      ? calculateProCostUsd(input.inputTokensPerCall, input.outputTokensPerCall)
+      : calculateLiteCostUsd(
+          input.inputTokensPerCall,
+          input.outputTokensPerCall,
+        )
+
+  const featureCostPerUserMo = roundToDecimals(
+    costPerCallUsd * input.callsPerMonth,
+    4,
+  )
+  const totalAiCostPerUserMo = roundToDecimals(
+    featureCostPerUserMo + currentInsightsCostMo,
+    4,
+  )
+  const budgetSharePercent = calculateBudgetSharePercent(
+    totalAiCostPerUserMo,
+    netRevenuePerUserUsd,
+  )
+  const budgetStatus = evaluateBudgetCap(
+    totalAiCostPerUserMo,
+    netRevenuePerUserUsd,
+  )
+
+  const fleetFeatureCostMo = roundCurrency(featureCostPerUserMo * paidUsers)
+  const fleetTotalAiCostMo = roundCurrency(totalAiCostPerUserMo * paidUsers)
+
+  const rawMonthlyContribution =
+    netRevenuePerUserUsd - otherVariableCostsUsd - totalAiCostPerUserMo
+  const monthlyContributionPerUserUsd = roundToDecimals(
+    rawMonthlyContribution,
+    4,
+  )
+  const rawContribution4Mo = rawMonthlyContribution * additionalLifetimeMonths
+  const contributionPerRetainedUserUsd = roundCurrency(rawContribution4Mo)
+
+  const breakEvenRenewalLiftPp =
+    rawContribution4Mo > 0
+      ? roundToDecimals((featureCostPerUserMo / rawContribution4Mo) * 100, 3)
+      : 0
+  const breakEvenRetainedUsers =
+    rawContribution4Mo > 0
+      ? roundToDecimals(
+          (featureCostPerUserMo * paidUsers) / rawContribution4Mo,
+          2,
+        )
+      : 0
+
+  return {
+    pricingTier: input.pricingTier,
+    inputTokensPerCall: input.inputTokensPerCall,
+    outputTokensPerCall: input.outputTokensPerCall,
+    callsPerMonth: input.callsPerMonth,
+    costPerCallUsd,
+    featureCostPerUserMo,
+    currentInsightsCostMo,
+    totalAiCostPerUserMo,
+    budgetSharePercent,
+    budgetStatus,
+    paidUsers,
+    fleetFeatureCostMo,
+    fleetTotalAiCostMo,
+    monthlyContributionPerUserUsd,
+    contributionPerRetainedUserUsd,
+    breakEvenRenewalLiftPp,
+    breakEvenRetainedUsers,
+  }
 }
 
 export function formatCostUsd(costUsd: number): string {

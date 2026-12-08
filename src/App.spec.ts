@@ -173,9 +173,25 @@ describe('Pocket AI Data Guardian — End-to-End UI Integration (TESTING.md Stag
 
     // Comparison table is always open by default (no hide/show toggle)
     expect(wrapper.find('table').exists()).toBe(true)
-    expect(wrapper.text()).toContain('PASS (~0.94% of Net Rev)')
+    expect(wrapper.text()).toContain('PASS (0.76% of Net Rev)')
     expect(wrapper.text()).toContain('PASS (2.51% of Net Rev)')
-    expect(wrapper.text()).toContain('EXCEEDS 10% CAP (Budget Violation)')
+    expect(wrapper.text()).toContain('EXCEEDS 10% CAP (16.60% of Net Rev)')
+
+    // Dynamic unit economics rows: per-user cost, 5,223-user fleet cost, and break-even lift
+    expect(wrapper.text()).toContain('$0.0045')
+    expect(wrapper.text()).toContain('$0.0645/mo')
+    expect(wrapper.text()).toContain('$23.50')
+    expect(wrapper.text()).toContain('+0.015 p.p.')
+    expect(wrapper.text()).toContain('$0.1530')
+    expect(wrapper.text()).toContain('$0.2130/mo')
+    expect(wrapper.text()).toContain('$799.12')
+    expect(wrapper.text()).toContain('$1,112.50/mo')
+    expect(wrapper.text()).toContain('+0.52 p.p.')
+    expect(wrapper.text()).toContain('$1.3500')
+    expect(wrapper.text()).toContain('$1.4100/mo')
+    expect(wrapper.text()).toContain('$7,051.05')
+    expect(wrapper.text()).toContain('$7,364.43/mo')
+    expect(wrapper.text()).toContain('+5.46 p.p.')
 
     // No duplicate "AI Data Guardian" button in header
     const headerGuardianButtons = wrapper
@@ -248,8 +264,8 @@ describe('Pocket AI Data Guardian — End-to-End UI Integration (TESTING.md Stag
       'Your Fitness spending spiked +100% to $290.00 this month due to two $145 Equinox charges.',
     )
     expect(wrapper.text()).toContain('Garbage In, Garbage Out')
-    expect(wrapper.text()).toContain('16.61% of net revenue (Exceeds 10% AI Budget Cap)')
+    expect(wrapper.text()).toContain('16.60% of net revenue — Exceeds 10% AI Budget Cap')
     expect(wrapper.text()).toContain('$0.0450')
-    expect(wrapper.text()).toContain('Budget Violation')
+    expect(wrapper.text()).toContain('Budget Violation · 16.60% > 10% Cap')
   })
 })
